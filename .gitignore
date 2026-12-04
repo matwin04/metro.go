@@ -2,3 +2,5 @@
 .vercel
 /.idea
 /node_modules
+/html
+/geojson

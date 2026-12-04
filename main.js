@@ -231,11 +231,11 @@ app.get("/about", (req, res) => {
  * GET /api/sources/transit
  */
 
-if (!process.env.VERCEL && !process.env.NOW_REGION) {
+const isMain = process.argv[1] && path.resolve(process.argv[1]) === __filename;
+if (isMain && !process.env.VERCEL && !process.env.NOW_REGION) {
     const PORT = process.env.PORT || 8088;
     app.listen(PORT, () => {
         console.log(`Server running: http://localhost:${PORT}`);
-        console.log(`Database: MICHEAL BALLS PENIS`);
     });
 }
 
