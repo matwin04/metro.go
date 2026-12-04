@@ -5,13 +5,13 @@
       "realtimeVehiclePositions": {
         "url": "https://api.goswift.ly/real-time/lametro-rail/gtfs-rt-vehicle-positions",
         "headers": {
-          "Authorization": "be6c2a5933d80f7704d2eac5906065c9"
+          "Authorization": "${SWIFTLY_API_KEY}"
         }
       },
       "realtimeTripUpdates": {
         "url": "https://api.goswift.ly/real-time/lametro-rail/gtfs-rt-trip-updates",
         "headers": {
-          "Authorization": "be6c2a5933d80f7704d2eac5906065c9"
+          "Authorization": "${SWIFTLY_API_KEY}"
         }
       }
     },
@@ -20,19 +20,19 @@
       "realtimeAlerts": {
         "url": "https://metrolink-gtfsrt.gbsdigital.us/feed/gtfsrt-alerts",
         "headers": {
-          "X-Api-Key": "gMpUXrGPJJ8X9Pp2OivQC1czi046utCMabRM3XQg"
+          "X-Api-Key": "${METROLINK_API_KEY}"
         }
       },
       "realtimeVehiclePositions": {
         "url": "https://metrolink-gtfsrt.gbsdigital.us/feed/gtfsrt-vehicles",
         "headers": {
-          "X-Api-Key": "gMpUXrGPJJ8X9Pp2OivQC1czi046utCMabRM3XQg"
+          "X-Api-Key": "${METROLINK_API_KEY}"
         }
       },
       "realtimeTripUpdates": {
         "url": "https://metrolink-gtfsrt.gbsdigital.us/feed/gtfsrt-trips",
         "headers": {
-          "X-Api-Key": "gMpUXrGPJJ8X9Pp2OivQC1czi046utCMabRM3XQg"
+          "X-Api-Key": "${METROLINK_API_KEY}"
         }
       }
     },

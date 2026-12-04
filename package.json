@@ -6,7 +6,8 @@
   "scripts": {
     "start": "node main.js",
     "dev": "nodemon main.js",
-    "test": "echo \"Error: no test specified\" && exit 1"
+    "test": "echo \"Error: no test specified\" && exit 1",
+    "config": "node scripts/build-config.js socal"
   },
   "repository": {
     "type": "git",
@@ -24,7 +25,7 @@
     "@motis-project/motis-client": "^2.11.2",
     "amtrak": "^3.0.14",
     "better-sqlite3": "^12.6.2",
-    "dotenv": "^17.2.3",
+    "dotenv": "^17.4.2",
     "express": "^5.2.1",
     "express-handlebars": "^8.0.5",
     "express-session": "^1.19.0",
