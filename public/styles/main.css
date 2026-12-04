@@ -44,8 +44,13 @@ body {
   padding: 0;
 }
 
-/* Navbar on top, map fills whatever is left — no 100vh overflow */
 body {
+  font-family: var(--font);
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Map page: navbar on top, map fills whatever is left — no 100vh overflow */
+body.map-page {
   display: flex;
   flex-direction: column;
   height: 100vh;
@@ -53,8 +58,106 @@ body {
   overflow: hidden;
   background: var(--bg);
   color: var(--text);
-  font-family: var(--font);
-  -webkit-font-smoothing: antialiased;
+}
+
+/* =========================
+   NAVBAR (Bootstrap navbar + brand accent)
+========================= */
+
+.site-nav {
+  flex: 0 0 auto;
+  z-index: 10;
+}
+
+.site-nav .navbar-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.brand-dot {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+
+.site-nav .nav-link.active {
+  color: var(--accent);
+  font-weight: 600;
+}
+
+:root {
+  --bs-link-color-rgb: 225, 103, 16;
+  --bs-link-hover-color-rgb: 180, 82, 13;
+}
+
+/* =========================
+   CONTENT PAGES (stations, stops, routes)
+========================= */
+
+#station-map,
+#route-map {
+  height: 320px;
+  border-radius: var(--radius);
+  margin-bottom: 1rem;
+  overflow: hidden;
+}
+
+.container .icon {
+  width: 28px;
+  height: 28px;
+  object-fit: contain;
+  vertical-align: middle;
+}
+
+.route-banner .badge {
+  font-size: 1.1rem;
+}
+
+.route-banner h1 {
+  margin: 0;
+  font-size: 1.5rem;
+}
+
+.route-banner .names p {
+  margin: 0;
+}
+
+.stop-list li {
+  padding: 0.35rem 0;
+  border-bottom: 1px solid var(--bs-border-color);
+}
+
+.stop-list .stop-id {
+  display: inline-block;
+  min-width: 6rem;
+  margin-right: 0.75rem;
+  font-family: var(--mono);
+}
+
+tr.cancelled td {
+  text-decoration: line-through;
+  opacity: 0.6;
+}
+
+.tag {
+  display: inline-block;
+  margin-left: 0.4rem;
+  padding: 0.1rem 0.45rem;
+  border-radius: 999px;
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
+.tag-cancelled {
+  background: var(--bs-danger-bg-subtle);
+  color: var(--bs-danger-text-emphasis);
+}
+
+.tag-modified {
+  background: var(--bs-warning-bg-subtle);
+  color: var(--bs-warning-text-emphasis);
 }
 
 :focus-visible {

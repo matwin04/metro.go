@@ -8,6 +8,7 @@
 </script>
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>{{#if route}}{{route.long_name}}{{else}}Route Info{{/if}} — MattMaps</title>
+    {{> head}}
     <link rel="stylesheet" href="/public/styles/main.css" />
     <link href="https://unpkg.com/maplibre-gl@3.6.2/dist/maplibre-gl.css" rel="stylesheet" />
 
@@ -20,8 +21,8 @@
           main.css instead of ovsderriding it wholesale.
         */
         :root {
-            --route-color: {{#if route.color}}{{route.color}}{{else}}444444{{/if}};
-            --route-text-color: {{#if route.text_color}}{{route.text_color}}{{else}}FFFFFF{{/if}};
+            --route-color: #{{#if route.color}}{{route.color}}{{else}}444444{{/if}};
+            --route-text-color: #{{#if route.text_color}}{{route.text_color}}{{else}}FFFFFF{{/if}};
             --route-color-dark: color-mix(in srgb, var(--route-color) 70%, black);
             --route-color-soft: color-mix(in srgb, var(--route-color) 15%, white);
         }
@@ -49,6 +50,8 @@
         }
 
         .route-meta .stat {
+            align-items: flex-start;
+            text-align: left;
             border-left: 3px solid var(--route-color);
             padding-left: 0.6rem;
         }
@@ -140,13 +143,14 @@
     {{/unless}}
 </head>
 <body>
-    <main class="container">
+    {{> navbar}}
+    <main class="container py-4">
         {{#if error}}
-            <div class="error-box">
+            <div class="error-box alert alert-danger">
                 <strong>Couldn't load route info:</strong> {{error}}
             </div>
         {{else}}
-            <div class="route-banner">
+            <div class="route-banner d-flex flex-wrap align-items-center gap-3 mb-3">
                 <img class="icon" src="https://logos.metrogo.app/api/{{chateau}}/main.svg" alt=""/>
                 <img class="icon" src="https://logos.metrogo.app/api/{{chateau}}/routes/{{route_id}}.svg" alt=""/>
                 <div class="badge">{{route.short_name}}</div>
@@ -156,7 +160,7 @@
                 </div>
             </div>
             <div id="route-map"></div>
-            <div class="route-meta">
+            <div class="route-meta d-flex flex-wrap gap-4 my-3">
                 <div class="stat">
                     <label>Type</label>
                     <span>{{route.route_type}}</span>
@@ -171,9 +175,9 @@
                     <span>#{{route.color}}</span>
                 </div>
             </div>
-            <section>
-                <h2>Stops</h2>
-                <ul class="stop-list">
+            <section class="mb-4">
+                <h2 class="h4">Stops</h2>
+                <ul class="stop-list list-unstyled">
                     {{#each route.stops}}
                     <li><span class="stop-id"><a href="/departures_stop/{{../chateau}}/{{id}}">{{id}}</a></span>{{this.name}}
 
@@ -181,12 +185,12 @@
                     {{/each}}
                 </ul>
             </section>
-            <section>
-                <h2>Connections</h2>
+            <section class="mb-4">
+                <h2 class="h4">Connections</h2>
                 {{#each route.connections_per_stop}}
                 <div class="connection-stop">
-                    <h3>Stop {{@key}}</h3>
-                    <ul class="connection-agencies">
+                    <h3 class="h6 mt-3">Stop {{@key}}</h3>
+                    <ul class="connection-agencies list-unstyled">
                         {{#each this as |routeIds agency|}}
                         <li>
                             <strong>{{agency}}:</strong>
@@ -200,10 +204,10 @@
                 {{/each}}
             </section>
 
-            <section>
-                <h2>Active Vehicles</h2>
+            <section class="mb-4">
+                <h2 class="h4">Active Vehicles</h2>
                 <div class="vehicle-table-wrap">
-                    <table class="vehicle-table" id="vehicle-table">
+                    <table class="table vehicle-table" id="vehicle-table">
                         <caption>Live positions, refreshed every 10 seconds</caption>
                         <thead>
                             <tr>
@@ -407,6 +411,7 @@
             </script>
         {{/if}}
     </main>
+    {{> scripts}}
     <!-- Cloudflare Web Analytics --><script type='module' src='https://static.cloudflareinsights.com/beacon.min.js' data-cf-beacon='{"token": "35b2170be4824033bf6aeb1bd7d1938b"}'></script><!-- End Cloudflare Web Analytics -->
 </body>
 </html>
