@@ -12,6 +12,7 @@
     <link
       rel="stylesheet"
       href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@500&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" />
+    {{> head}}
     <link rel="stylesheet" href="/public/styles/main.css" />
 
     <!-- End Cloudflare Web Analytics -->
@@ -27,7 +28,7 @@
     <script defer src="/_vercel/insights/script.js"></script>
     <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
   </head>
-  <body>
+  <body class="map-page">
     {{> navbar}}
     <main id="app">
       <section id="map" aria-label="Map of live Metro Rail trains"></section>
@@ -69,5 +70,6 @@
     </main>
 
     <script src="/public/map.js"></script>
+    {{> scripts}}
   </body>
 </html>

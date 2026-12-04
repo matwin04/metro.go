@@ -1,13 +1,21 @@
-<header>
-    <nav>
-        <a href="/" class="logo">MetroGO! Transit + Bike App</a>
-        <button id="theme-toggle" aria-label="Toggle dark mode" title="Toggle dark mode">
-            <i class="mdi mdi-weather-night"></i>
-        </button>
-
-        <div class="nav-links">
-            <a href="/">Home</a>
-            <a href="/about">About</a>
-        </div>
-    </nav>
-</header>
+<nav class="navbar navbar-expand-md bg-body-tertiary border-bottom site-nav">
+  <div class="container-fluid">
+    <a href="/" class="navbar-brand fw-semibold">
+      <span class="brand-dot" aria-hidden="true"></span>MetroGO!
+    </a>
+    <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#main-nav"
+            aria-controls="main-nav" aria-expanded="false" aria-label="Toggle navigation">
+      <span class="navbar-toggler-icon"></span>
+    </button>
+    <div class="collapse navbar-collapse" id="main-nav">
+      <ul class="navbar-nav me-auto">
+        <li class="nav-item"><a class="nav-link" href="/">Home</a></li>
+        <li class="nav-item"><a class="nav-link" href="/about">About</a></li>
+      </ul>
+      <button id="theme-toggle" type="button" class="btn btn-outline-secondary btn-sm"
+              aria-label="Toggle dark mode" title="Toggle dark mode">
+        <i class="mdi mdi-weather-night"></i>
+      </button>
+    </div>
+  </div>
+</nav>

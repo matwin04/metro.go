@@ -17,29 +17,31 @@
             Departures
         {{/if}}
     </title>
+    {{> head}}
     <link
         rel="stylesheet"
         href="/public/styles/main.css"
     >
 </head>
 <body>
-    <main class="container">
+    {{> navbar}}
+    <main class="container py-4">
         {{#if error}}
-            <section class="error">
-                <h1>Error</h1>
+            <section class="error alert alert-danger">
+                <h1 class="h4">Error</h1>
                 <p>{{error}}</p>
             </section>
         {{else}}
-            <header class="station-header">
+            <header class="station-header d-flex flex-wrap justify-content-between align-items-end gap-2 mb-3">
                 <div>
                     <h1>
                         {{stop.name}}
                     </h1>
-                    <p class="subtitle">
+                    <p class="subtitle text-body-secondary mb-0">
                         Departures
                     </p>
                 </div>
-                <div class="station-info">
+                <div class="station-info d-flex gap-2 text-body-secondary">
                     {{#if stop.chateau}}
                         <span>
                             {{stop.chateau}}
@@ -53,8 +55,8 @@
                 </div>
             </header>
 
-            <section class="departures">
-                <table>
+            <section class="departures table-responsive">
+                <table class="table table-striped table-hover align-middle">
                     <thead>
                         <tr>
                             <th>Route</th>
@@ -121,6 +123,7 @@
             </section>
         {{/if}}
     </main>
+    {{> scripts}}
     <script>
         function formatTime(timestamp) {
             if (!timestamp) return "—";

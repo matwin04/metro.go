@@ -11,6 +11,7 @@
     <link
       rel="stylesheet"
       href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@500&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" />
+    {{> head}}
     <link rel="stylesheet" href="/public/styles/main.css" />
     <script defer data-domain="metrogo.app" src="https://clickport.io/tracker.js"></script>
     <script>
@@ -22,30 +23,19 @@
     </script>
     <script defer src="/_vercel/insights/script.js"></script>
     <style>
-      /* main.css locks the body for the full-screen map; let this page scroll */
-      body { overflow: auto; }
-      .about {
-        max-width: 720px;
-        margin: 0 auto;
-        padding: 32px 20px 48px;
-        font-family: var(--font);
-        color: var(--text);
-        line-height: 1.6;
-      }
-      .about h1 { margin-top: 0; }
-      .about a { color: var(--accent); }
+      .about { max-width: 720px; line-height: 1.6; }
     </style>
   </head>
   <body>
     {{> navbar}}
-    <main class="about">
-      <h1>About MetroGO!</h1>
+    <main class="container about py-4 py-md-5">
+      <h1 class="mb-3">About MetroGO!</h1>
       <p>
         MetroGO! is a live transit map for Los Angeles. The <a href="/">home map</a> shows
         Metro Rail trains in real time using LA Metro's WebSocket API, which gives the most
         accurate train positions available. Click a stop on the map to see its upcoming departures.
       </p>
-      <h2>Data sources</h2>
+      <h2 class="h4 mt-4">Data sources</h2>
       <ul>
         <li>Live train positions: LA Metro (<code>api.metro.net</code>)</li>
         <li>Arrival predictions: Swiftly</li>
@@ -56,5 +46,6 @@
         predictions and can change, so check official sources before you travel.
       </p>
     </main>
+    {{> scripts}}
   </body>
 </html>
