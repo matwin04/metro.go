@@ -208,19 +208,10 @@ app.get("/api/catenarymaps/vehicles/:chateau/:route_id", async (req, res) => {
     }
 });
 
-app.get("/testing", async (req, res) => {
-    res.render("rawgtfs");
-});
-app.get("/maps", async (req, res) => {
-    res.render("maps");
-});
-
-app.get("/maps/bikemap", async (req, res) => {
-    res.render("bikemap");
-});
-
-app.get("/maps/transit", async (req, res) => {
-    res.render("transitland");
+// Only one map exists today (the live Metro Rail map on the home page),
+// so the old /maps URLs point there instead of rendering missing views.
+app.get(["/maps", "/maps/transit"], (req, res) => {
+    res.redirect(302, "/");
 });
 
 app.get("/departures", async (req, res) => {
