@@ -1,6 +1,6 @@
 // =========================
 // MetroGO! live map (Leaflet)
-// Route lines + stops: static GTFS via node-gtfs (/api/gtfs/...)
+// Route lines + stops: prebuilt static GTFS in data/<agency>/ (/api/gtfs/...)
 // Vehicles, predictions, alerts: GTFS-realtime (/api/gtfsrt/..., /api/vehicle/..., /api/stop/...)
 // =========================
 

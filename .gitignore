@@ -9,3 +9,4 @@
 !.env.example
 # Generated from configs/*.template.json by `npm run config`; contains API keys
 configs/socal.json
+__pycache__/

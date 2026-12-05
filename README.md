@@ -30,10 +30,29 @@ Agencies can be turned on and off in the header; LA Metro Bus (about 2,000 buses
 - **Click a vehicle** for its trip: headsign, progress, start time, next stop, speed, stops left,
   and every upcoming stop with its predicted time. Click a stop in that list to open it.
 
-Static GTFS is loaded with [node-gtfs](https://github.com/BlinkTagInc/node-gtfs) (`gtfsstatic.js`):
-each agency's zip is imported into its own SQLite database in the temp dir on first use and
-refreshed daily. `stop_times.txt` is skipped when it is over 80 MB (LA Metro Bus's is ~300 MB),
-so those vehicles' panels list the stops from the trip update instead of the full schedule.
+Static GTFS is prebuilt, like metromap: `scripts/build_static.py` (Python, standard library only)
+downloads each agency's GTFS zip and writes small JSON files into one folder per agency, which are
+committed and read by `gtfsstatic.js`. Nothing is downloaded or imported at runtime.
+
+```
+data/<agency>/routes.json    routes: names, colors, usual destination per direction
+data/<agency>/stops.json     served stops [id, name, lat, lon, [route_ids], is_station, code],
+                             platform -> station, aliases (stop codes, duplicate stops)
+data/<agency>/lines.geojson  most-used shape per route and direction, simplified
+```
+
+Agencies: `lametro-rail`, `lametro-bus`, `metrolink`, `foothill`, `pasadena`, `octa`. The
+[Build static data](.github/workflows/build-static.yml) workflow rebuilds them every Monday (or on
+demand from the Actions tab) and commits what changed. To build locally:
+
+```
+python3 scripts/build_static.py                      # every agency
+python3 scripts/build_static.py foothill octa        # some agencies
+python3 scripts/build_static.py --zip octa=gtfs.zip  # from a zip you already have
+```
+
+The vehicle panel lists the stops left from the live trip update (agencies drop the stops already
+passed), so the app needs no `stop_times` at runtime.
 
 - `GET /api/map/agencies`: agencies the map can show, their colors, and which live feeds work
 - `GET /api/gtfs/:agency/routes.geojson`, `GET /api/gtfs/:agency/stops.geojson` (CDN-cached for a day)
