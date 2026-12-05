@@ -11,7 +11,7 @@ import session from "express-session";
 //import gtfsRealtime from "gtfs-realtime";
 //import {runAll} from "./gtfsrt.js";
 import {getAllEvents, getEvent, getRouteInfo, getRealtimeVehiclesForRoute, getAgencyRoutes} from "./catenary.js"
-import { AGENCIES, FEED_TYPES, FeedError, agencyForRoute, getFeed, getRouteVehicles } from "./gtfsrt.js";
+import { AGENCIES, FEED_TYPES, FeedError, agencyForRoute, getFeed, getRouteVehicles, isConfigured } from "./gtfsrt.js";
 dotenv.config();
 
 const app = express();
@@ -225,7 +225,7 @@ app.get("/api/gtfsrt", (req, res) => {
         id,
         name: a.name,
         feeds: FEED_TYPES.filter((t) => a.urls[t]),
-        configured: Boolean(process.env[a.keyEnv]),
+        configured: isConfigured(a),
     })));
 });
 

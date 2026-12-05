@@ -2,7 +2,8 @@
 // Live data from the agencies' official GTFS-realtime feeds, decoded with
 // node-gtfs-realtime (https://github.com/BlinkTagInc/node-gtfs-realtime).
 //
-// API keys come from environment variables (see .env.example):
+// API keys come from environment variables (see .env.example); Foothill
+// Transit, Pasadena Transit and OCTA publish their feeds without a key.
 //   SWIFTLY_API_KEY   LA Metro rail + bus feeds (Swiftly, "Authorization" header)
 //   METROLINK_API_KEY Metrolink vehicles + trip updates ("X-Api-Key" header)
 import gtfsRealtime from "gtfs-realtime";
@@ -39,13 +40,52 @@ export const AGENCIES = {
         },
         noKey: ["alerts"],
     },
+    // Public feeds with no key, as listed in Transitland's feed registry.
+    foothill: {
+        name: "Foothill Transit",
+        urls: {
+            vehicles: "https://gtfs-rt.myavail.cloud/GtfsProtoBuf?FeedLabel=Foothill&FeedType=VehiclePositions",
+            trips: "https://gtfs-rt.myavail.cloud/GtfsProtoBuf?FeedLabel=Foothill&FeedType=TripUpdates",
+            alerts: "https://gtfs-rt.myavail.cloud/GtfsProtoBuf?FeedLabel=Foothill&FeedType=Alerts",
+        },
+    },
+    pasadena: {
+        name: "Pasadena Transit",
+        urls: {
+            vehicles: "https://rt.pasadenatransit.net/rtt/public/utility/gtfsrealtime.aspx/vehicleposition",
+            trips: "https://rt.pasadenatransit.net/rtt/public/utility/gtfsrealtime.aspx/tripupdate",
+            alerts: "https://rt.pasadenatransit.net/rtt/public/utility/gtfsrealtime.aspx/alert",
+        },
+    },
+    octa: {
+        name: "OCTA",
+        // OCTA publishes vehicle positions and trip updates, but no alerts feed.
+        urls: {
+            vehicles: "https://api.octa.net/GTFSRealTime/protoBuf/VehiclePositions.aspx",
+            trips: "https://api.octa.net/GTFSRealTime/protoBuf/tripupdates.aspx",
+        },
+    },
 };
+
+// Catenary chateau id (used in /route/:chateau/:route_id) -> agency, for
+// agencies whose routes all share one feed.
+const CHATEAU_AGENCY = {
+    metrolinktrains: "metrolink",
+    foothilltransit: "foothill",
+    pasadenatransit: "pasadena",
+    orangecountytransportationauthority: "octa",
+};
+
+// True when every keyed feed of this agency has its key set (or it needs none).
+export function isConfigured(agency) {
+    return !agency.keyEnv || Boolean(process.env[agency.keyEnv]);
+}
 
 export const FEED_TYPES = ["vehicles", "trips", "alerts"];
 
 // Catenary chateau ids (used in /route/:chateau/:route_id) -> GTFS-RT agency.
 export function agencyForRoute(chateau, routeId) {
-    if (chateau === "metrolinktrains") return "metrolink";
+    if (CHATEAU_AGENCY[chateau]) return CHATEAU_AGENCY[chateau];
     if (chateau === "metro~losangeles") {
         // LA Metro rail lines are routes 801-899; everything else is bus.
         return /^8\d\d$/.test(String(routeId)) ? "lametro-rail" : "lametro-bus";
@@ -93,7 +133,7 @@ export async function getFeed(agencyId, type) {
     if (!url) throw new FeedError(`Unknown feed "${type}"`, 404);
 
     const headers = {};
-    if (!agency.noKey?.includes(type)) {
+    if (agency.keyEnv && !agency.noKey?.includes(type)) {
         const key = process.env[agency.keyEnv];
         if (!key) throw new FeedError(`${agency.keyEnv} is not set`, 503);
         headers[agency.header] = key;
