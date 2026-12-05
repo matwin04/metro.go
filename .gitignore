@@ -4,3 +4,8 @@
 /node_modules
 /html
 /geojson
+.env
+.env.*
+!.env.example
+# Generated from configs/*.template.json by `npm run config`; contains API keys
+configs/socal.json
