@@ -1,20 +1,17 @@
-// Vehicle and station panels: static GTFS (fixture zip, imported with node-gtfs)
+// Vehicle and station panels: prebuilt static data (from the fixture zip)
 // joined with stubbed GTFS-realtime vehicle positions and trip updates.
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
-import os from "node:os";
-import path from "node:path";
+import { rm } from "node:fs/promises";
 import GtfsRealtimeBindings from "gtfs-realtime-bindings";
+import { buildStaticData } from "./helpers/static-data.js";
 
 const { FeedMessage } = GtfsRealtimeBindings.transit_realtime;
 const now = Math.floor(Date.now() / 1000);
 const encode = (entity) =>
     FeedMessage.encode(FeedMessage.fromObject({ header: { gtfsRealtimeVersion: "2.0", timestamp: now }, entity })).finish();
 
-const fixture = await readFile(new URL("./fixtures/mini-gtfs.zip", import.meta.url));
-const cacheDir = await mkdtemp(path.join(os.tmpdir(), "metrogo-trip-test-"));
-process.env.GTFS_CACHE_DIR = cacheDir;
+const dataDir = await buildStaticData();
 process.env.SWIFTLY_API_KEY = "test-key";
 
 const feeds = {
@@ -22,7 +19,7 @@ const feeds = {
         {
             id: "e1",
             vehicle: {
-                trip: { tripId: "t1", routeId: "R1" },
+                trip: { tripId: "t1", routeId: "R1", directionId: 0 },
                 vehicle: { id: "501", label: "Bus 501" },
                 position: { latitude: 34.015, longitude: -118.015, speed: 10 },
                 currentStopSequence: 2,
@@ -51,8 +48,7 @@ globalThis.fetch = async (input, init) => {
     if (url.startsWith("http://127.0.0.1")) return realFetch(input, init);
     const key = Object.keys(feeds).find((k) => url.endsWith(k));
     if (key) return new Response(feeds[key], { status: 200 });
-    if (url.includes("goswift.ly")) return new Response("nope", { status: 404, statusText: "Not Found" });
-    return new Response(fixture, { status: 200 }); // every static GTFS zip
+    return new Response("nope", { status: 404, statusText: "Not Found" });
 };
 
 const { default: app } = await import("../main.js");
@@ -69,7 +65,7 @@ before(async () => {
 after(async () => {
     server.close();
     globalThis.fetch = realFetch;
-    await rm(cacheDir, { recursive: true, force: true });
+    await rm(dataDir, { recursive: true, force: true });
 });
 
 async function get(route) {
@@ -83,7 +79,7 @@ test("GTFS times are converted in Los Angeles time, past midnight too", () => {
     assert.equal(serviceTimeToEpoch("20260704", "08:00:00"), Date.UTC(2026, 6, 4, 15, 0) / 1000); // PDT
 });
 
-test("vehicle panel joins the live trip with the node-gtfs schedule", async () => {
+test("vehicle panel joins the live trip with the static route and stop names", async () => {
     const { status, body } = await get("/api/vehicle/lametro-rail/501");
     assert.equal(status, 200);
     assert.equal(body.vehicle.label, "Bus 501");
@@ -92,16 +88,15 @@ test("vehicle panel joins the live trip with the node-gtfs schedule", async () =
     assert.equal(body.route.short_name, "1");
     assert.equal(body.route.color, "#FF0000");
     assert.equal(body.trip.id, "t1");
-    assert.equal(body.trip.headsign, "Union Station Platform"); // no trip_headsign: last stop
+    assert.equal(body.trip.headsign, "Union Station Platform"); // the route's usual destination for direction 0
     assert.equal(body.live, true);
-    assert.equal(body.schedule, true);
+    assert.equal(body.schedule, false);
     assert.deepEqual(body.progress, { done: 1, total: 3, left: 2 });
     assert.equal(body.next_stop.name, "Main / 2nd");
     assert.deepEqual(
         body.upcoming.map((s) => [s.name, s.time - now, s.delay]),
-        [["Main / 2nd", 60, 120], ["Union Station Platform", 600, 180]]
+        [["Main / 2nd", 60, 120], ["Union Station", 600, 180]] // platforms show their station's name
     );
-    assert.ok(body.trip.started > 0);
 });
 
 test("a vehicle that isn't in the feed answers 404", async () => {
@@ -119,10 +114,18 @@ test("station panel lists lines and next arrivals at its platforms", async () =>
     assert.equal(body.arrivals.length, 1);
     const [a] = body.arrivals;
     assert.equal(a.route.short_name, "1");
-    assert.equal(a.headsign, "Union Station Platform");
+    assert.equal(a.headsign, "Union Station"); // no direction in the update: its last stop
     assert.equal(a.vehicle, "Bus 501");
     assert.equal(a.time - now, 600);
     assert.equal(body.source, "Swiftly");
+});
+
+test("stops can be looked up by stop code", async () => {
+    const { status, body } = await get("/api/stop/lametro-rail/102");
+    assert.equal(status, 200);
+    assert.equal(body.stop.id, "B2");
+    assert.equal(body.stop.code, "102");
+    assert.equal(body.arrivals[0].time - now, 60);
 });
 
 test("unknown stops answer 404", async () => {

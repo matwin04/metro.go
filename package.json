@@ -25,16 +25,13 @@
     "@motis-project/motis-client": "^2.11.2",
     "amtrak": "^3.0.14",
     "better-sqlite3": "^12.6.2",
-    "csv-parse": "^6.2.1",
     "dotenv": "^17.4.2",
     "express": "^5.2.1",
     "express-handlebars": "^8.0.5",
     "express-session": "^1.19.0",
-    "gtfs": "^4.18.3",
     "gtfs-realtime": "^0.4.3",
     "gtfs-to-geojson": "^3.8.5",
     "multer": "^2.0.2",
-    "node-stream-zip": "^1.17.0",
     "postgres": "^3.4.9"
   },
   "devDependencies": {

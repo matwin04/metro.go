@@ -1,5 +1,21 @@
 {
   "version": 2,
-  "builds": [{ "src": "main.js", "use": "@vercel/node" }],
-  "routes": [{ "src": "/(.*)", "dest": "main.js" }]
+  "builds": [
+    {
+      "src": "main.js",
+      "use": "@vercel/node",
+      "config": {
+        "includeFiles": [
+          "data/**",
+          "configs/keys.json"
+        ]
+      }
+    }
+  ],
+  "routes": [
+    {
+      "src": "/(.*)",
+      "dest": "main.js"
+    }
+  ]
 }
