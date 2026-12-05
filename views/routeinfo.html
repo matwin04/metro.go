@@ -358,7 +358,7 @@
 
                 async function updateVehicles() {
                     try {
-                        const res = await fetch(`/api/catenarymaps/vehicles/${encodeURIComponent(chateau)}/${encodeURIComponent(routeId)}`);
+                        const res = await fetch(`/api/vehicles/${encodeURIComponent(chateau)}/${encodeURIComponent(routeId)}`);
                         if (!res.ok) return;
                         const data = await res.json();
 

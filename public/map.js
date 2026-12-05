@@ -14,12 +14,14 @@ const ROUTES = {
   807: { name: "K Line", letter: "K", color: "#E56DB1", icon: ICON_BASE + "Service_KLine.svg" }
 };
 
-const WS_URL = "wss://api.metro.net/ws/LACMTA_Rail/vehicle_positions";
+// Official LA Metro Rail GTFS-realtime feeds, decoded to JSON by our backend.
+const VEHICLES_URL = "/api/gtfsrt/lametro-rail/vehicles";
+const ALERTS_URL = "/api/gtfsrt/lametro-rail/alerts";
+const VEHICLE_POLL_MS = 10000;
+const ALERT_POLL_MS = 60000;
 const STALE_SECONDS = 120; // ignore positions older than this
 const REMOVE_AFTER_MS = 3 * 60000; // drop trains not heard from in this long
 const ANIMATION_MS = 1000; // marker glide duration
-const RECONNECT_MS = 5000;
-const PING_MS = 30000;
 
 const vehicles = {}; // id -> { marker, el, popup, routeCode, timestamp, lastSeen, data, anim }
 let selectedId = null;
@@ -237,125 +239,86 @@ function updateCard(id) {
 }
 
 // =========================
-// WEBSOCKET
+// GTFS-REALTIME FEEDS (served by our backend, see gtfsrt.js)
 // =========================
 
-function connectVehicleFeed(url) {
-  const ws = new WebSocket(url);
-  let pingTimer = null;
-
-  ws.onopen = () => {
-    console.log("WebSocket connected");
-    pingTimer = setInterval(() => {
-      if (ws.readyState === WebSocket.OPEN) ws.send("ping");
-    }, PING_MS);
-  };
-
-  ws.onmessage = (event) => {
-    try {
-      handleMessage(JSON.parse(event.data));
-    } catch (err) {
-      // non-JSON frames (e.g. pong) land here; ignore them
-    }
-  };
-
-  ws.onerror = (err) => console.error("WebSocket error:", err);
-
-  ws.onclose = () => {
-    console.log("WebSocket closed — reconnecting");
-    clearInterval(pingTimer);
-    setTimeout(() => connectVehicleFeed(url), RECONNECT_MS);
-  };
-
-  return ws;
+async function getJson(url) {
+  const res = await fetch(url);
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(body.error || `${url} returned ${res.status}`);
+  return body;
 }
-// Predictions
 
-async function loadStopTimes(stop) {
-  const now = new Date().toISOString();
-  const url = `https://api.goswift.ly/real-time/lametro-rail/predictions` + `?stop=80214`;
-
-  console.log(url);
-  lastStop = stop;
-  document.getElementById("selected-stop").textContent = `${stop.name} (${stop.id})`;
-
+async function pollVehicles() {
   try {
-    const response = await fetch(url);
-    const data = await response.json();
-
-    const list = document.getElementById("stopTimesTable_body");
-
-    list.innerHTML = "";
-
-    const stopTimes = data.stopTimes || [];
-    stopTimes.forEach((item) => {
-      const scheduled = item.place?.scheduledDeparture;
-      const realtime = item.place?.departure;
-      const scheduledTime = scheduled
-        ? new Date(scheduled).toLocaleTimeString([], {
-            hour: "numeric",
-            minute: "2-digit"
-          })
-        : "";
-
-      const realtimeTime = realtime
-        ? new Date(realtime).toLocaleTimeString([], {
-            hour: "numeric",
-            minute: "2-digit"
-          })
-        : "";
-
-      const delayInfo = item.realTime ? getDelayInfo(scheduled, realtime) : null;
-
-      const row = document.createElement("div");
-      row.className = "departure-row";
-
-      const routeColor = routeOrModeColor(item.routeColor, item.mode);
-
-      const modeMeta = MODE_META[item.mode] || DEFAULT_MODE_META;
-
-      row.innerHTML = `
-                <div class="departure-main">
-                    <span class="route-pill" style="
-                        background:${routeColor};
-                        color:#${item.routeTextColor || "ffffff"};
-                    ">
-                        ${item.routeShortName || item.displayName}
-                    </span>
-
-                    <div class="departure-info">
-                        <div class="departure-headsign">${item.headsign || ""}</div>
-                        <div class="departure-sub">
-                            <span class="mode-badge" style="--marker-color:${routeOrModeColor(item.routeColor, item.mode)}">
-                                <i class="mdi ${modeMeta.icon}"></i>
-                                ${item.mode ? item.mode.replaceAll("_", " ") : ""}
-                            </span>
-                            <span class="departure-agency">${item.agencyName || ""}</span>
-                        </div>
-                    </div>
-                </div>
-
-                <div class="departure-time">
-                    <span class="time-scheduled${delayInfo && delayInfo.diffMin !== 0 ? " time-scheduled--adjusted" : ""}">${scheduledTime}</span>
-                    ${
-                      item.realTime
-                        ? `<span class="time-realtime status-${delayInfo.status}">
-                                    <i class="mdi mdi-circle-medium"></i>
-                                    ${realtimeTime} · ${delayInfo.label}
-                               </span>`
-                        : ""
-                    }
-                </div>
-            `;
-
-      row.addEventListener("click", () => loadTripDetails(item.tripId));
-
-      list.appendChild(row);
-    });
-  } catch (error) {
-    console.error("Stop times error:", error);
+    const feed = await getJson(VEHICLES_URL);
+    for (const entity of feed.entity || []) {
+      handleMessage({ ...entity, route_code: entity.vehicle?.trip?.routeId });
+    }
+    setUpdateTime();
+  } catch (err) {
+    console.error("Vehicle feed error:", err);
+    setText("update-time", "Live data unavailable");
   }
 }
+
+// =========================
+// SERVICE ALERTS
+// =========================
+
+function escapeHtml(str) {
+  return String(str ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+function translated(t) {
+  const list = t?.translation || [];
+  return (list.find((x) => !x.language || x.language.startsWith("en")) || list[0])?.text || "";
+}
+
+function isActive(alert, nowSec) {
+  const periods = alert.activePeriod || [];
+  if (!periods.length) return true;
+  return periods.some((p) => (!p.start || Number(p.start) <= nowSec) && (!p.end || Number(p.end) >= nowSec));
+}
+
+async function loadAlerts() {
+  const list = document.getElementById("alerts-list");
+  if (!list) return;
+  try {
+    const feed = await getJson(ALERTS_URL);
+    const nowSec = Date.now() / 1000;
+    const alerts = (feed.entity || []).map((e) => e.alert).filter((a) => a && isActive(a, nowSec));
+
+    if (!alerts.length) {
+      list.innerHTML = `<p class="text-muted small mb-0">No active Metro Rail alerts.</p>`;
+      return;
+    }
+
+    list.innerHTML = alerts
+      .map((a) => {
+        const routeIds = [...new Set((a.informedEntity || []).map((ie) => ie.routeId).filter((r) => ROUTES[r]))];
+        const icons = routeIds
+          .map((r) => `<img src="${ROUTES[r].icon}" alt="${ROUTES[r].name}" title="${ROUTES[r].name}" width="20" height="20">`)
+          .join("");
+        const desc = translated(a.descriptionText);
+        return `
+          <div class="alert-item border-bottom py-2">
+            <div class="d-flex align-items-center gap-1 mb-1">${icons}</div>
+            <strong class="d-block">${escapeHtml(translated(a.headerText))}</strong>
+            ${desc ? `<p class="small mb-0">${escapeHtml(desc)}</p>` : ""}
+          </div>`;
+      })
+      .join("");
+  } catch (err) {
+    console.error("Alerts error:", err);
+    list.innerHTML = `<p class="text-muted small mb-0">Alerts unavailable right now.</p>`;
+  }
+}
+
 // =========================
 // LAX OVERLAY
 // =========================
@@ -420,7 +383,13 @@ function addLaxLayer() {
 
 const map = initMap();
 map.on("load", () => {
-  connectVehicleFeed(WS_URL);
   addLaxLayer();
+  pollVehicles();
+  setInterval(pollVehicles, VEHICLE_POLL_MS);
   setInterval(pruneVehicles, 15000);
+});
+loadAlerts();
+setInterval(loadAlerts, ALERT_POLL_MS);
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden) pollVehicles();
 });
