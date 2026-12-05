@@ -45,7 +45,9 @@ A feed whose key is missing answers `503`. Get keys from
 [Metrolink](https://metrolinktrains.com/about/gtfs/gtfs-rt-access). On Vercel, set them under
 Project Settings > Environment Variables.
 ## API keys and configuration
-API keys are not stored in the repo. Copy `.env.example` to `.env` and fill in:
+The Swiftly key is committed in `configs/keys.json` so the app works with no setup. An environment
+variable with the same name overrides it. Other keys are not stored in the repo: copy `.env.example`
+to `.env` and fill in:
 
 - `SWIFTLY_API_KEY`: Swiftly key for LA Metro rail realtime feeds
 - `METROLINK_API_KEY`: Metrolink GTFS-RT key

@@ -182,7 +182,7 @@ async function loadAgencyStatic(agency) {
     drawStops();
   } catch (err) {
     console.error(`${agency.name} map data error:`, err);
-    markAgencyStatus(agency, "Lines unavailable");
+    markAgencyStatus(agency, "No lines");
   }
 }
 
@@ -280,7 +280,7 @@ async function pollAgency(agency) {
     setUpdateTime();
   } catch (err) {
     console.error(`${agency.name} vehicles error:`, err);
-    markAgencyStatus(agency, "No live data");
+    markAgencyStatus(agency, "Offline");
   }
 }
 
@@ -309,7 +309,7 @@ async function toggleAgency(agency, on) {
     pollAgency(agency);
   } else {
     showAgencyLayers(agency, false);
-    markAgencyStatus(agency, agency.vehicles ? "" : "No live key");
+    markAgencyStatus(agency, agency.vehicles ? "" : "No key");
   }
   drawStops();
   updateVehicleCount();
@@ -322,14 +322,14 @@ function renderAgencyControls() {
   list.innerHTML = agencies
     .map(
       (a) => `
-      <li>
-        <label class="agency-toggle">
-          <input type="checkbox" data-agency="${a.id}" ${a.enabled ? "checked" : ""}>
+      <div class="form-check form-switch agency-row">
+        <input class="form-check-input" type="checkbox" role="switch" id="agency-${a.id}" data-agency="${a.id}" ${a.enabled ? "checked" : ""}>
+        <label class="form-check-label" for="agency-${a.id}">
           <span class="agency-swatch" style="background:${a.color}"></span>
-          <span class="agency-name">${escapeHtml(a.name)}</span>
-          <span class="agency-status" data-agency-status="${a.id}">${a.vehicles ? "" : "No live key"}</span>
+          <span class="text-truncate">${escapeHtml(a.name)}</span>
         </label>
-      </li>`
+        <span class="badge rounded-pill text-bg-light border" data-agency-status="${a.id}">${a.vehicles ? "" : "No key"}</span>
+      </div>`
     )
     .join("");
   list.addEventListener("change", (e) => {
@@ -369,12 +369,12 @@ function alertHtml(agency, a) {
     .join("");
   const desc = translated(a.descriptionText);
   return `
-    <div class="alert-item border-bottom py-2">
+    <div class="list-group-item px-3 py-2">
       <div class="d-flex flex-wrap align-items-center gap-1 mb-1">
-        <span class="agency-chip" style="--agency-color:${agency.color}">${escapeHtml(agency.name)}</span>${badges}
+        <span class="badge agency-chip" style="--agency-color:${agency.color}">${escapeHtml(agency.name)}</span>${badges}
       </div>
-      <strong class="d-block">${escapeHtml(translated(a.headerText))}</strong>
-      ${desc ? `<p class="small mb-0">${escapeHtml(desc)}</p>` : ""}
+      <div class="fw-semibold small">${escapeHtml(translated(a.headerText))}</div>
+      ${desc ? `<div class="small text-body-secondary">${escapeHtml(desc)}</div>` : ""}
     </div>`;
 }
 
@@ -382,8 +382,9 @@ async function loadAlerts() {
   const list = document.getElementById("alerts-list");
   if (!list) return;
   const shown = enabledAgencies().filter((a) => a.alerts);
+  const note = (text) => `<p class="text-body-secondary small p-3 mb-0">${text}</p>`;
   if (!shown.length) {
-    list.innerHTML = `<p class="text-muted small mb-0">No agencies with alerts are turned on.</p>`;
+    list.innerHTML = note("No agencies with alerts are turned on.");
     return;
   }
   const nowSec = Date.now() / 1000;
@@ -396,9 +397,8 @@ async function loadAlerts() {
       if (e.alert && isActive(e.alert, nowSec)) html.push(alertHtml(shown[i], e.alert));
     }
   });
-  if (html.length) list.innerHTML = html.join("");
-  else if (failed === shown.length) list.innerHTML = `<p class="text-muted small mb-0">Alerts unavailable right now.</p>`;
-  else list.innerHTML = `<p class="text-muted small mb-0">No active alerts.</p>`;
+  if (html.length) list.innerHTML = `<div class="list-group list-group-flush">${html.join("")}</div>`;
+  else list.innerHTML = note(failed === shown.length ? "Alerts unavailable right now." : "No active alerts.");
 }
 
 // =========================
@@ -424,7 +424,8 @@ function openPanel(kind, agencyId, id) {
   closePanel();
   const el = panelEl();
   el.hidden = false;
-  el.innerHTML = `<div class="sp-loading">Loading…</div>`;
+  el.innerHTML = `<div class="d-flex align-items-center justify-content-center gap-2 p-5 text-body-secondary">
+    <span class="spinner-border spinner-border-sm" aria-hidden="true"></span> Loading…</div>`;
   panel = { kind, agencyId, id: String(id), timer: setInterval(refreshPanel, PANEL_POLL_MS) };
   if (kind === "vehicle") {
     selectedMarker = agencies.find((a) => a.id === agencyId)?.markers?.get(String(id)) || null;
@@ -443,13 +444,13 @@ async function refreshPanel() {
   try {
     const d = await getJson(url);
     if (panel?.id !== id) return;
+    panelEl().style.setProperty("--route", kind === "vehicle" ? d.route.color : "#111827");
     panelEl().innerHTML = kind === "stop" ? stopPanelHtml(d) : vehiclePanelHtml(d);
   } catch (err) {
     if (panel?.id !== id) return;
     panelEl().innerHTML = `
-      <div class="sp-head"><div class="sp-heading"><h2 class="sp-title">${kind === "stop" ? "Stop" : "Vehicle"} ${escapeHtml(id)}</h2></div>
-      <button type="button" class="sp-close" aria-label="Close">&times;</button></div>
-      <p class="sp-empty">${escapeHtml(err.message)}</p>`;
+      ${panelHead("", `${kind === "stop" ? "Stop" : "Vehicle"} ${escapeHtml(id)}`, "")}
+      <div class="alert alert-warning mx-4">${escapeHtml(err.message)}</div>`;
   }
 }
 
@@ -459,6 +460,21 @@ function agencyMark(agency) {
   return `<span class="sp-agency" style="background:${bg}">${escapeHtml(letter)}</span>`;
 }
 
+function panelHead(markHtml, titleHtml, subHtml) {
+  return `
+    <div class="sp-accent"></div>
+    <div class="card-body d-flex align-items-start gap-3 pb-2 px-4 pt-4">
+      ${markHtml}
+      <div class="flex-grow-1 min-w-0">
+        <h2 class="sp-title mb-1">${titleHtml}</h2>
+        ${subHtml ? `<div class="text-body-secondary">${subHtml}</div>` : ""}
+      </div>
+      <button type="button" class="btn-close sp-close" aria-label="Close"></button>
+    </div>`;
+}
+
+const sectionLabel = (text, extra = "") => `<div class="text-uppercase text-body-secondary small-caps px-4 pt-3 pb-1 ${extra}">${text}</div>`;
+
 function stopPanelHtml(d) {
   const kind = d.stop.station ? "station" : "stop";
   const sub = `${d.agency.name} ${kind}${d.stop.code && d.stop.code !== d.stop.id ? ` · #${d.stop.code}` : ""}`;
@@ -467,34 +483,31 @@ function stopPanelHtml(d) {
       const vehicleWord = isRail(a.route.type) ? "Car" : "Bus";
       const meta = [lineName(d.agency.id, a.route), a.vehicle ? `${vehicleWord} ${a.vehicle}` : null].filter(Boolean).join(" · ");
       return `
-        <li class="sp-row">
+        <li class="list-group-item sp-row">
           ${lineBadge(d.agency.id, a.route)}
-          <div class="sp-row-main">
-            <div class="sp-row-title">${a.headsign ? `To ${escapeHtml(a.headsign)}` : escapeHtml(lineName(d.agency.id, a.route))}</div>
-            <div class="sp-row-sub">${escapeHtml(meta)}</div>
+          <div class="flex-grow-1 min-w-0">
+            <div class="sp-row-title text-truncate">${a.headsign ? `To ${escapeHtml(a.headsign)}` : escapeHtml(lineName(d.agency.id, a.route))}</div>
+            <div class="small text-body-secondary text-truncate">${escapeHtml(meta)}</div>
           </div>
-          <div class="sp-row-time"><strong>${untilText(a.time, d.now)}</strong><small>${clock(a.time)}</small></div>
+          <div class="sp-row-time"><strong>${untilText(a.time, d.now)}</strong><small class="text-body-secondary">${clock(a.time)}</small></div>
         </li>`;
     })
     .join("");
   return `
-    <div class="sp-head">
-      ${agencyMark(d.agency)}
-      <div class="sp-heading">
-        <h2 class="sp-title">${escapeHtml(d.stop.name)}</h2>
-        <div class="sp-sub">${escapeHtml(sub)}</div>
-      </div>
-      <button type="button" class="sp-close" aria-label="Close">&times;</button>
+    ${panelHead(agencyMark(d.agency), escapeHtml(d.stop.name), escapeHtml(sub))}
+    ${d.lines.length ? `<div class="d-flex flex-wrap gap-1 px-4 pb-1">${d.lines.map((l) => lineBadge(d.agency.id, l)).join("")}</div>` : ""}
+    ${sectionLabel("Next arrivals")}
+    <div class="sp-scroll">
+      ${
+        rows
+          ? `<ul class="list-group list-group-flush">${rows}</ul>`
+          : `<p class="text-body-secondary px-4 py-3 mb-0">${d.live ? "No arrivals predicted right now." : "Live predictions aren't available for this agency right now."}</p>`
+      }
     </div>
-    ${d.lines.length ? `<div class="sp-lines">${d.lines.map((l) => lineBadge(d.agency.id, l)).join("")}</div>` : ""}
-    <div class="sp-label">Next arrivals</div>
-    ${
-      rows
-        ? `<ol class="sp-list">${rows}</ol>`
-        : `<p class="sp-empty">${d.live ? "No arrivals predicted right now." : "Live predictions aren't available for this agency right now."}</p>`
-    }
-    <div class="sp-foot">${d.live ? `Predictions from ${escapeHtml(d.source)}` : ""}</div>`;
+    ${d.live ? `<div class="card-footer bg-transparent text-end small text-body-secondary">Predictions from ${escapeHtml(d.source)}</div>` : ""}`;
 }
+
+const STATUS_BADGE = { "on-time": "text-bg-success", early: "text-bg-primary", late: "text-bg-warning", "very-late": "text-bg-danger", unknown: "text-bg-secondary" };
 
 function vehiclePanelHtml(d) {
   const r = { ...d.route, route_id: d.route.id };
@@ -508,46 +521,43 @@ function vehiclePanelHtml(d) {
   const rows = d.upcoming
     .map((s, i) => {
       const dl = delayInfo(s.delay);
+      const late = dl && dl.cls !== "on-time" ? `<div class="small ${dl.cls === "early" ? "text-primary" : "text-warning-emphasis"}">${dl.text}</div>` : "";
       return `
-        <li class="sp-row sp-stop${i === 0 ? " is-next" : ""}${s.skipped ? " is-skipped" : ""}" data-stop="${escapeHtml(s.stop_id || "")}">
+        <li class="list-group-item sp-row sp-stop${i === 0 ? " is-next" : ""}${s.skipped ? " is-skipped" : ""}" data-stop="${escapeHtml(s.stop_id || "")}">
           <span class="sp-stop-num">${i + 1}.</span>
-          <div class="sp-row-main">
-            <div class="sp-row-title">${escapeHtml(s.name)}</div>
-            ${dl && dl.cls !== "on-time" ? `<div class="sp-row-sub sp-delay ${dl.cls}">${dl.text}</div>` : ""}
+          <div class="flex-grow-1 min-w-0">
+            <div class="sp-row-title text-truncate">${escapeHtml(s.name)}</div>
+            ${late}
           </div>
-          <div class="sp-row-time"><strong>${s.skipped ? "Skipped" : untilText(s.time, d.now)}</strong><small>${clock(s.time)}</small></div>
+          <div class="sp-row-time"><strong>${s.skipped ? "Skipped" : untilText(s.time, d.now)}</strong><small class="text-body-secondary">${clock(s.time)}</small></div>
         </li>`;
     })
     .join("");
+  const source = agencies.find((a) => a.id === d.agency.id)?.source || d.agency.name;
   return `
-    <div class="sp-head" style="--route:${r.color}">
-      ${lineBadge(d.agency.id, r, "lg")}
-      <div class="sp-heading">
-        <h2 class="sp-title">${escapeHtml(title)}</h2>
-        <div class="sp-sub">${escapeHtml(sub)}</div>
+    ${panelHead(lineBadge(d.agency.id, r, "lg"), escapeHtml(title), escapeHtml(sub))}
+    <div class="px-4 pb-2 d-flex align-items-center gap-2">
+      <span class="badge rounded-pill ${STATUS_BADGE[statusCls]}"><i class="mdi mdi-${d.live ? "access-point" : "clock-outline"} me-1"></i>${statusLabel}</span>
+      ${d.live && status ? `<span class="small text-body-secondary">${escapeHtml(status.text)}</span>` : ""}
+    </div>
+    <div class="sp-scroll">
+      ${sectionLabel("Current trip")}
+      <div class="px-4">
+        <div class="fw-semibold">${escapeHtml(r.desc || r.long_name || title)}</div>
+        <div class="small text-body-secondary font-monospace">Trip ${escapeHtml(d.trip.id || "—")}</div>
       </div>
-      <button type="button" class="sp-close" aria-label="Close">&times;</button>
+      <dl class="sp-meta mx-4 my-3 py-3 border-top border-bottom">
+        <div><dt>Progress</dt><dd title="${escapeHtml(progress)}">${escapeHtml(progress)}</dd></div>
+        <div><dt>Started</dt><dd>${clock(d.trip.started)}</dd></div>
+        <div><dt>Next stop</dt><dd title="${escapeHtml(next?.name || "")}">${next ? `${escapeHtml(next.name)} · ${untilText(next.time, d.now)}` : "—"}</dd></div>
+        <div><dt>Speed</dt><dd>${d.vehicle.speed_mph != null ? `${d.vehicle.speed_mph} mph` : "—"}</dd></div>
+        <div><dt>Stops left</dt><dd>${d.progress.left ?? "—"}</dd></div>
+        <div><dt>Updated</dt><dd>${clock(d.vehicle.updated)}</dd></div>
+      </dl>
+      ${sectionLabel("Upcoming stops", "pt-0")}
+      ${rows ? `<ul class="list-group list-group-flush">${rows}</ul>` : `<p class="text-body-secondary px-4 py-3 mb-0">No upcoming stops in the feed for this vehicle.</p>`}
     </div>
-    <div class="sp-status ${statusCls}">
-      <span class="sp-status-label">${statusLabel}</span>
-      <span class="sp-status-detail">${d.live && status ? escapeHtml(status.text) : ""}</span>
-    </div>
-    <div class="sp-trip">
-      <div class="sp-label">Current trip</div>
-      <div class="sp-trip-name">${escapeHtml(r.desc || r.long_name || title)}</div>
-      <div class="sp-row-sub">Trip ${escapeHtml(d.trip.id || "—")}</div>
-    </div>
-    <dl class="sp-meta">
-      <div><dt>Progress</dt><dd title="${escapeHtml(progress)}">${escapeHtml(progress)}</dd></div>
-      <div><dt>Started</dt><dd>${clock(d.trip.started)}</dd></div>
-      <div><dt>Next stop</dt><dd title="${escapeHtml(next?.name || "")}">${next ? `${escapeHtml(next.name)} · ${untilText(next.time, d.now)}` : "—"}</dd></div>
-      <div><dt>Speed</dt><dd>${d.vehicle.speed_mph != null ? `${d.vehicle.speed_mph} mph` : "—"}</dd></div>
-      <div><dt>Stops left</dt><dd>${d.progress.left ?? "—"}</dd></div>
-      <div><dt>Updated</dt><dd>${clock(d.vehicle.updated)}</dd></div>
-    </dl>
-    <div class="sp-label">Upcoming stops</div>
-    ${rows ? `<ol class="sp-list">${rows}</ol>` : `<p class="sp-empty">No upcoming stops in the feed for this vehicle.</p>`}
-    <div class="sp-foot">${d.live ? `Predictions from ${escapeHtml(agencies.find((a) => a.id === d.agency.id)?.source || d.agency.name)}` : ""}</div>`;
+    ${d.live ? `<div class="card-footer bg-transparent text-end small text-body-secondary">Predictions from ${escapeHtml(source)}</div>` : ""}`;
 }
 
 panelEl().addEventListener("click", (e) => {
