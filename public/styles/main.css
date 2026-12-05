@@ -349,7 +349,8 @@ tr.cancelled td {
   display: flex;
   flex-direction: column;
   width: var(--panel-width);
-  max-height: calc(100% - 200px); /* clears the header */
+  max-height: calc(100% - 400px); /* clears the header + agency list */
+  min-height: 120px;
   overflow: hidden;
 }
 
@@ -1004,4 +1005,82 @@ tr.cancelled td {
 
 #alerts-list .alert-item:last-child {
   border-bottom: 0 !important;
+}
+
+/* =========================
+   AGENCY TOGGLES
+========================= */
+
+.agencies {
+  margin: 12px 0 0;
+  padding: 10px 0 0;
+  border-top: 1px solid var(--border);
+}
+
+.agencies summary {
+  font-size: 12px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--text-faint);
+  cursor: pointer;
+}
+
+.agency-list {
+  margin: 6px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.agency-toggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 3px 0;
+  font-size: 13px;
+  color: var(--text);
+  cursor: pointer;
+}
+
+.agency-swatch {
+  flex: none;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  box-shadow: 0 0 0 2px #fff, 0 0 0 3px var(--border);
+}
+
+.agency-name {
+  flex: 1;
+}
+
+.agency-status {
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--text-faint);
+}
+
+.route-chip,
+.agency-chip {
+  display: inline-block;
+  padding: 1px 6px;
+  border-radius: 4px;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.5;
+  color: #fff;
+}
+
+.agency-chip {
+  color: var(--agency-color);
+  background: transparent;
+  box-shadow: inset 0 0 0 1px var(--agency-color);
+}
+
+.vehicle-popup {
+  text-align: center;
+}
+
+.vehicle-popup .route-chip {
+  margin-right: 4px;
 }

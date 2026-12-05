@@ -12,6 +12,7 @@ import session from "express-session";
 //import {runAll} from "./gtfsrt.js";
 import {getAllEvents, getEvent, getRouteInfo, getRealtimeVehiclesForRoute, getAgencyRoutes} from "./catenary.js"
 import { AGENCIES, FEED_TYPES, FeedError, agencyForRoute, getFeed, getRouteVehicles, isConfigured } from "./gtfsrt.js";
+import { STATIC_FEEDS, getMapData } from "./gtfsstatic.js";
 dotenv.config();
 
 const app = express();
@@ -256,6 +257,39 @@ app.get("/api/vehicles/:chateau/:route_id", async (req, res) => {
         res.json(await getRealtimeVehiclesForRoute(chateau, route_id));
     } catch (err) {
         sendFeedError(res, err);
+    }
+});
+
+// =============================================
+// MAP DATA: route lines + stops from static GTFS (see gtfsstatic.js)
+// =============================================
+
+// Agencies the home map can show, with their colors and which live feeds work.
+app.get("/api/map/agencies", (req, res) => {
+    res.json(Object.entries(STATIC_FEEDS).map(([id, feed]) => {
+        const rt = AGENCIES[id];
+        return {
+            id,
+            name: feed.name,
+            color: feed.color,
+            vehicles: Boolean(rt?.urls.vehicles) && isConfigured(rt),
+            alerts: Boolean(rt?.urls.alerts) && (isConfigured(rt) || Boolean(rt.noKey?.includes("alerts"))),
+        };
+    }));
+});
+
+// /api/gtfs/:agency/routes.geojson and /api/gtfs/:agency/stops.geojson
+app.get("/api/gtfs/:agency/:layer", async (req, res) => {
+    const layer = { "routes.geojson": "routes", "stops.geojson": "stops" }[req.params.layer];
+    if (!layer) return res.status(404).json({ error: "Use routes.geojson or stops.geojson" });
+    try {
+        const data = await getMapData(req.params.agency);
+        // Static GTFS changes rarely: let the CDN keep it for a day.
+        res.set("Cache-Control", "public, max-age=3600, s-maxage=86400, stale-while-revalidate=604800");
+        res.type("application/geo+json").send(JSON.stringify(data[layer]));
+    } catch (err) {
+        console.error("Static GTFS error:", err.message);
+        res.status(err.status || 502).json({ error: err.message });
     }
 });
 

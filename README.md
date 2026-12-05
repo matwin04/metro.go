@@ -19,6 +19,17 @@ Endpoints (feeds are cached for 10 seconds):
 - `GET /api/gtfsrt/:agency/routes/:route_id/vehicles`: vehicles on one route, with delays
 - `GET /api/vehicles/:chateau/:route_id`: used by route pages; GTFS-RT for the agencies above, Catenary for other agencies
 
+### Map
+
+The home map draws every agency above from its static GTFS feed (route lines in each route's
+color, plus stops and stations) with live vehicles on top, and lists active service alerts.
+Agencies can be turned on and off in the header; LA Metro Bus (about 2,000 buses) starts off.
+Static GTFS is parsed on the server by `gtfsstatic.js` (routes, trips, shapes and stops only,
+one line per route and direction), cached for a day, and served with CDN cache headers:
+
+- `GET /api/map/agencies`: agencies the map can show, their colors, and which live feeds work
+- `GET /api/gtfs/:agency/routes.geojson`, `GET /api/gtfs/:agency/stops.geojson`
+
 A feed whose key is missing answers `503`. Get keys from
 [Swiftly](https://goswift.ly/realtime-api-key) and
 [Metrolink](https://metrolinktrains.com/about/gtfs/gtfs-rt-access). On Vercel, set them under
