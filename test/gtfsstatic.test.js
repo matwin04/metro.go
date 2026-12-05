@@ -91,7 +91,8 @@ test("/api/map/agencies lists every agency with live-feed availability", async (
     assert.equal(status, 200);
     const byId = Object.fromEntries(body.map((a) => [a.id, a]));
     assert.deepEqual(Object.keys(byId), ["lametro-rail", "lametro-bus", "metrolink", "foothill", "pasadena", "octa"]);
-    assert.equal(byId["lametro-rail"].vehicles, false); // no key
+    assert.equal(byId["lametro-rail"].vehicles, true); // Swiftly key committed in configs/keys.json
+    assert.equal(byId.metrolink.vehicles, false); // no Metrolink key
     assert.equal(byId.metrolink.alerts, true); // public alerts feed
     assert.equal(byId.foothill.vehicles, true);
     assert.equal(byId.octa.alerts, false);

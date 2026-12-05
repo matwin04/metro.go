@@ -200,3 +200,18 @@ test("Pasadena Transit and OCTA are listed as configured without keys", async ()
 test("OCTA has no alerts feed", async () => {
     assert.equal((await get("/api/gtfsrt/octa/alerts")).status, 404);
 });
+
+test("the committed Swiftly key is used when the env var is unset", async () => {
+    const saved = process.env.SWIFTLY_API_KEY;
+    delete process.env.SWIFTLY_API_KEY;
+    try {
+        const { apiKey } = await import("../gtfsrt.js");
+        const committed = JSON.parse(await (await import("node:fs/promises")).readFile(new URL("../configs/keys.json", import.meta.url), "utf8"));
+        assert.ok(committed.SWIFTLY_API_KEY);
+        assert.equal(apiKey("SWIFTLY_API_KEY"), committed.SWIFTLY_API_KEY);
+        process.env.SWIFTLY_API_KEY = "override";
+        assert.equal(apiKey("SWIFTLY_API_KEY"), "override");
+    } finally {
+        process.env.SWIFTLY_API_KEY = saved;
+    }
+});
