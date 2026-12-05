@@ -71,6 +71,15 @@ test("routes.geojson has one line per route and direction, using the most-used s
     assert.deepEqual(body.features[0].geometry.coordinates, [[-118.1, 34.1], [-118, 34], [-118.1, 34.1]]);
 });
 
+test("feeds without shapes get a line through the stops of the longest trip", async () => {
+    const { body } = await get("/api/gtfs/metrolink/routes.geojson");
+    // Only t1 (R1, direction 0) has stop_times; its platform P1 is drawn at its station.
+    assert.deepEqual(
+        body.features.map((f) => [f.properties.route_id, f.geometry.coordinates]),
+        [["R1", [[-118.01, 34.01], [-118.02, 34.02], [-118.234, 34.056]]]]
+    );
+});
+
 test("route colors come from the feed, with the agency color as fallback", async () => {
     const { body } = await get("/api/gtfs/lametro-rail/routes.geojson");
     const byRoute = Object.fromEntries(body.features.map((f) => [f.properties.route_id, f.properties]));

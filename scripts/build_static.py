@@ -10,6 +10,8 @@ download or import a GTFS zip at runtime.
                                  is_station, code], platform -> station, and
                                  aliases (folded duplicates, stop codes -> ids)
     data/<agency>/lines.geojson  the most-used shape per route and direction
+                                 (or, for feeds without shapes, a line through
+                                 the stops of the longest trip)
 
 Usage:
     python3 scripts/build_static.py                    # every agency
@@ -216,7 +218,7 @@ def build(zip_path, agency_id, conf):
         except (KeyError, ValueError):
             lat = lon = None
         stops[s["stop_id"]] = {
-            "name": s.get("stop_name", ""),
+            "name": tidy(s.get("stop_name", "")),
             "code": s.get("stop_code", ""),
             "lat": lat,
             "lon": lon,
@@ -224,8 +226,22 @@ def build(zip_path, agency_id, conf):
             "parent": s.get("parent_station", ""),
         }
 
+    # ---- lines: most-used shape per route + direction ----
+    wanted = {}
+    for (route_id, _direction), counts in shape_use.items():
+        wanted.setdefault(counts.most_common(1)[0][0], route_id)
+    points = defaultdict(list)
+    for p in rows(zf, "shapes.txt"):
+        if p["shape_id"] in wanted:
+            points[p["shape_id"]].append((float(p.get("shape_pt_sequence") or 0), rnd(p["shape_pt_lon"]), rnd(p["shape_pt_lat"])))
+
     # One pass over stop_times: routes per stop, and each trip's destination
     # (Metro puts it in destination_code; elsewhere the last stop is the fallback).
+    # Routes + directions with no shapes (Metrolink publishes none) get a line
+    # drawn through the stops of their longest trip instead.
+    drawn = {(rid, d) for (rid, d), counts in shape_use.items() for sid in [counts.most_common(1)[0][0]] if len(points.get(sid, ())) >= 2}
+    no_shape = {(rid, d) for (rid, d, _h) in trips.values()} - drawn
+    stop_paths = defaultdict(list)  # trip_id -> [(sequence, stop_id)], only for those
     stop_routes = defaultdict(set)
     trip_dest = {}
     trip_last = {}  # trip_id -> (sequence, stop_id)
@@ -238,6 +254,8 @@ def build(zip_path, agency_id, conf):
         if tid not in trip_dest:
             trip_dest[tid] = st.get("destination_code") or st.get("stop_headsign") or ""
         seq = int(st.get("stop_sequence") or 0)
+        if (trip[0], trip[1]) in no_shape:
+            stop_paths[tid].append((seq, st["stop_id"]))
         if tid not in trip_last or seq > trip_last[tid][0]:
             trip_last[tid] = (seq, st["stop_id"])
 
@@ -287,14 +305,6 @@ def build(zip_path, agency_id, conf):
         if code not in out_stops and code not in stops:
             aliases[code] = keep
 
-    # ---- lines: most-used shape per route + direction ----
-    wanted = {}
-    for (route_id, _direction), counts in shape_use.items():
-        wanted.setdefault(counts.most_common(1)[0][0], route_id)
-    points = defaultdict(list)
-    for p in rows(zf, "shapes.txt"):
-        if p["shape_id"] in wanted:
-            points[p["shape_id"]].append((float(p.get("shape_pt_sequence") or 0), rnd(p["shape_pt_lon"]), rnd(p["shape_pt_lat"])))
 
     features = []
     for shape_id, pts in points.items():
@@ -311,6 +321,20 @@ def build(zip_path, agency_id, conf):
             "properties": {"route_id": route_id},
             "geometry": {"type": "LineString", "coordinates": coords},
         })
+    longest = {}
+    for tid, path in stop_paths.items():
+        key = (trips[tid][0], trips[tid][1])
+        if key not in longest or len(path) > len(longest[key]):
+            longest[key] = path
+    for (route_id, _direction), path in sorted(longest.items()):
+        coords = []
+        for _seq, sid in sorted(path):
+            stop = stops.get(sid)
+            stop = stops.get(stop["parent"], stop) if stop and stop["parent"] else stop
+            if stop and stop["lat"] is not None and (not coords or coords[-1] != [rnd(stop["lon"]), rnd(stop["lat"])]):
+                coords.append([rnd(stop["lon"]), rnd(stop["lat"])])
+        if len(coords) >= 2:
+            features.append({"type": "Feature", "properties": {"route_id": route_id}, "geometry": {"type": "LineString", "coordinates": coords}})
     # Bus lines first, so rail draws on top.
     features.sort(key=lambda f: (routes[f["properties"]["route_id"]]["type"] != 3, f["properties"]["route_id"]))
 
