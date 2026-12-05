@@ -13,6 +13,7 @@ import session from "express-session";
 import {getAllEvents, getEvent, getRouteInfo, getRealtimeVehiclesForRoute, getAgencyRoutes} from "./catenary.js"
 import { AGENCIES, FEED_TYPES, FeedError, agencyForRoute, getFeed, getRouteVehicles, isConfigured } from "./gtfsrt.js";
 import { STATIC_FEEDS, getMapData } from "./gtfsstatic.js";
+import { getStopArrivals, getVehicleTrip } from "./vehicletrip.js";
 dotenv.config();
 
 const app = express();
@@ -260,6 +261,24 @@ app.get("/api/vehicles/:chateau/:route_id", async (req, res) => {
     }
 });
 
+// Everything the map's vehicle panel shows: trip, progress, next and upcoming stops.
+app.get("/api/vehicle/:agency/:vehicle_id", async (req, res) => {
+    try {
+        res.json(await getVehicleTrip(req.params.agency, req.params.vehicle_id));
+    } catch (err) {
+        sendFeedError(res, err);
+    }
+});
+
+// Station / stop panel: lines serving the stop and its next arrivals.
+app.get("/api/stop/:agency/:stop_id", async (req, res) => {
+    try {
+        res.json(await getStopArrivals(req.params.agency, req.params.stop_id));
+    } catch (err) {
+        sendFeedError(res, err);
+    }
+});
+
 // =============================================
 // MAP DATA: route lines + stops from static GTFS (see gtfsstatic.js)
 // =============================================
@@ -272,6 +291,7 @@ app.get("/api/map/agencies", (req, res) => {
             id,
             name: feed.name,
             color: feed.color,
+            source: rt?.source || feed.name,
             vehicles: Boolean(rt?.urls.vehicles) && isConfigured(rt),
             alerts: Boolean(rt?.urls.alerts) && (isConfigured(rt) || Boolean(rt.noKey?.includes("alerts"))),
         };

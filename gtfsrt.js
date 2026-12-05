@@ -13,6 +13,7 @@ import os from "node:os";
 import path from "node:path";
 
 const swiftly = (agencyKey) => ({
+    source: "Swiftly",
     keyEnv: "SWIFTLY_API_KEY",
     header: "Authorization",
     urls: {

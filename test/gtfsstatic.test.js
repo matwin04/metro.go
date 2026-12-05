@@ -66,7 +66,7 @@ test("stops.geojson keeps stations and standalone stops, not platforms or entran
     assert.equal(status, 200);
     assert.deepEqual(
         body.features.map((f) => [f.properties.stop_id, f.properties.station]),
-        [["ST", true], ["B1", false]]
+        [["ST", true], ["B1", false], ["B2", false]]
     );
     assert.equal(body.features[0].properties.name, "Union Station");
 });
