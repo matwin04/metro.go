@@ -32,14 +32,16 @@
       <h1 class="mb-3">About MetroGO!</h1>
       <p>
         MetroGO! is a live transit map for Los Angeles. The <a href="/">home map</a> shows
-        Metro Rail trains in real time using LA Metro's WebSocket API, which gives the most
-        accurate train positions available. Click a stop on the map to see its upcoming departures.
+        Metro Rail trains and service alerts in real time from LA Metro's official
+        GTFS-realtime feeds. Route pages show live vehicles and delays for LA Metro and Metrolink
+        from the same official feeds.
       </p>
       <h2 class="h4 mt-4">Data sources</h2>
       <ul>
-        <li>Live train positions: LA Metro (<code>api.metro.net</code>)</li>
-        <li>Arrival predictions: Swiftly</li>
-        <li>Station departures, routes and agencies: <a href="https://catenarymaps.org">Catenary Maps</a></li>
+        <li>Live vehicles, trip updates and alerts: the official GTFS-realtime feeds from
+          LA Metro (via Swiftly) and <a href="https://metrolinktrains.com/about/gtfs/gtfs-rt-access">Metrolink</a>,
+          decoded with <a href="https://github.com/BlinkTagInc/node-gtfs-realtime">node-gtfs-realtime</a></li>
+        <li>Station departures, routes and agencies (and live vehicles for other agencies): <a href="https://catenarymaps.org">Catenary Maps</a></li>
       </ul>
       <p>
         MetroGO! is not affiliated with LA Metro or any other transit agency. Times are

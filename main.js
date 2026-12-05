@@ -11,6 +11,7 @@ import session from "express-session";
 //import gtfsRealtime from "gtfs-realtime";
 //import {runAll} from "./gtfsrt.js";
 import {getAllEvents, getEvent, getRouteInfo, getRealtimeVehiclesForRoute, getAgencyRoutes} from "./catenary.js"
+import { AGENCIES, FEED_TYPES, FeedError, agencyForRoute, getFeed, getRouteVehicles } from "./gtfsrt.js";
 dotenv.config();
 
 const app = express();
@@ -205,6 +206,56 @@ app.get("/api/catenarymaps/vehicles/:chateau/:route_id", async (req, res) => {
     } catch (err) {
         console.error(err);
         res.status(500).json({ error: err.message });
+    }
+});
+
+// =============================================
+// LIVE DATA: official GTFS-realtime feeds (see gtfsrt.js)
+// =============================================
+
+function sendFeedError(res, err) {
+    console.error("GTFS-RT error:", err.message);
+    const status = err instanceof FeedError ? err.status : 502;
+    res.status(status).json({ error: err.message });
+}
+
+// List of agencies and feeds, and whether each one's API key is configured.
+app.get("/api/gtfsrt", (req, res) => {
+    res.json(Object.entries(AGENCIES).map(([id, a]) => ({
+        id,
+        name: a.name,
+        feeds: FEED_TYPES.filter((t) => a.urls[t]),
+        configured: Boolean(process.env[a.keyEnv]),
+    })));
+});
+
+// Raw feed as JSON: /api/gtfsrt/lametro-rail/vehicles, /api/gtfsrt/metrolink/alerts, ...
+app.get("/api/gtfsrt/:agency/:feed", async (req, res) => {
+    try {
+        res.json(await getFeed(req.params.agency, req.params.feed));
+    } catch (err) {
+        sendFeedError(res, err);
+    }
+});
+
+// Vehicles on one route, with delays from trip updates.
+app.get("/api/gtfsrt/:agency/routes/:route_id/vehicles", async (req, res) => {
+    try {
+        res.json(await getRouteVehicles(req.params.agency, req.params.route_id));
+    } catch (err) {
+        sendFeedError(res, err);
+    }
+});
+
+// Route page vehicles: GTFS-RT for LA Metro and Metrolink, Catenary for anything else.
+app.get("/api/vehicles/:chateau/:route_id", async (req, res) => {
+    const { chateau, route_id } = req.params;
+    const agency = agencyForRoute(chateau, route_id);
+    try {
+        if (agency) return res.json(await getRouteVehicles(agency, route_id));
+        res.json(await getRealtimeVehiclesForRoute(chateau, route_id));
+    } catch (err) {
+        sendFeedError(res, err);
     }
 });
 

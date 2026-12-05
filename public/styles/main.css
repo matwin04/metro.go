@@ -337,7 +337,7 @@ tr.cancelled td {
 }
 
 /* =========================
-   SIDEBAR (stop departures)
+   SIDEBAR (service alerts)
    Floats under the header on the left.
 ========================= */
 
@@ -353,7 +353,8 @@ tr.cancelled td {
   overflow: hidden;
 }
 
-#selected-stop {
+#selected-stop,
+#alerts-title {
   flex: none;
   margin: 0;
   padding: 12px 16px;
@@ -995,4 +996,12 @@ tr.cancelled td {
   .departure-row {
     transition: none;
   }
+}
+
+#alerts-list {
+  padding: 0 16px;
+}
+
+#alerts-list .alert-item:last-child {
+  border-bottom: 0 !important;
 }

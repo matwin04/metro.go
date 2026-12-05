@@ -34,5 +34,8 @@
     "gtfs-to-geojson": "^3.8.5",
     "multer": "^2.0.2",
     "postgres": "^3.4.9"
+  },
+  "devDependencies": {
+    "gtfs-realtime-bindings": "^1.1.1"
   }
 }
