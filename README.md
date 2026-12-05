@@ -21,14 +21,24 @@ Endpoints (feeds are cached for 10 seconds):
 
 ### Map
 
-The home map draws every agency above from its static GTFS feed (route lines in each route's
-color, plus stops and stations) with live vehicles on top, and lists active service alerts.
+The home map is a [Leaflet](https://leafletjs.com) map on OpenStreetMap tiles. For every agency
+above it draws route lines in each route's color, stops as white dots (rail from zoom 12, bus from
+zoom 15), and live vehicles as route-number badges (Metro Rail uses the official line icons).
 Agencies can be turned on and off in the header; LA Metro Bus (about 2,000 buses) starts off.
-Static GTFS is parsed on the server by `gtfsstatic.js` (routes, trips, shapes and stops only,
-one line per route and direction), cached for a day, and served with CDN cache headers:
+
+- **Click a station or stop** for its lines and next arrivals, from live trip updates.
+- **Click a vehicle** for its trip: headsign, progress, start time, next stop, speed, stops left,
+  and every upcoming stop with its predicted time. Click a stop in that list to open it.
+
+Static GTFS is loaded with [node-gtfs](https://github.com/BlinkTagInc/node-gtfs) (`gtfsstatic.js`):
+each agency's zip is imported into its own SQLite database in the temp dir on first use and
+refreshed daily. `stop_times.txt` is skipped when it is over 80 MB (LA Metro Bus's is ~300 MB),
+so those vehicles' panels list the stops from the trip update instead of the full schedule.
 
 - `GET /api/map/agencies`: agencies the map can show, their colors, and which live feeds work
-- `GET /api/gtfs/:agency/routes.geojson`, `GET /api/gtfs/:agency/stops.geojson`
+- `GET /api/gtfs/:agency/routes.geojson`, `GET /api/gtfs/:agency/stops.geojson` (CDN-cached for a day)
+- `GET /api/vehicle/:agency/:vehicle_id`: the vehicle panel (`vehicletrip.js`)
+- `GET /api/stop/:agency/:stop_id`: the station panel
 
 A feed whose key is missing answers `503`. Get keys from
 [Swiftly](https://goswift.ly/realtime-api-key) and
