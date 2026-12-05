@@ -31,14 +31,14 @@
   <body class="map-page">
     {{> navbar}}
     <main id="app">
-      <section id="map" aria-label="Map of live Metro Rail trains"></section>
+      <section id="map" aria-label="Map of live Southern California transit"></section>
 
       <header class="panel" id="header">
         <div class="header-top">
           <div class="brand">
             <span class="brand-mark" aria-hidden="true">M</span>
             <div>
-              <h1 class="brand-title">Metro Rail Live</h1>
+              <h1 class="brand-title">SoCal Transit Live</h1>
               <p class="brand-status">
                 <span class="status-dot" aria-hidden="true"></span>
                 <span id="update-time">Connecting…</span>
@@ -46,9 +46,9 @@
             </div>
           </div>
 
-          <div class="stat" title="Trains currently on the map">
+          <div class="stat" title="Vehicles currently on the map">
             <span class="stat-value" id="vehicle-count">0</span>
-            <span class="stat-label">trains</span>
+            <span class="stat-label">vehicles</span>
           </div>
         </div>
 
@@ -60,6 +60,11 @@
           <li><img src="https://lacmta.github.io/metro-iconography/Service_ELine2.svg" alt="" />E Line</li>
           <li><img src="https://lacmta.github.io/metro-iconography/Service_KLine.svg" alt="" />K Line</li>
         </ul>
+
+        <details class="agencies" open>
+          <summary>Agencies</summary>
+          <ul class="agency-list" id="agency-list" aria-label="Agencies shown on the map"></ul>
+        </details>
       </header>
       <aside id="sidebar" aria-labelledby="alerts-title">
         <h2 id="alerts-title">Service alerts</h2>

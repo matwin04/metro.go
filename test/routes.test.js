@@ -52,6 +52,7 @@ const routes = [
     "/api/catenarymaps/vehicles/test-chateau/801",
     "/api/vehicles/test-chateau/801",
     "/api/gtfsrt",
+    "/api/map/agencies",
 ];
 
 // These routes render views that don't exist in views/, so they currently 500.
