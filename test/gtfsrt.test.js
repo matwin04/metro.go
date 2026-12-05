@@ -55,6 +55,17 @@ const feeds = {
             },
         },
     ]),
+    "FeedLabel=Foothill&FeedType=VehiclePositions": encode([
+        {
+            id: "f1",
+            vehicle: {
+                trip: { tripId: "ft1", routeId: "486" },
+                vehicle: { id: "2401" },
+                position: { latitude: 34.07, longitude: -117.9 },
+                timestamp: now,
+            },
+        },
+    ]),
     "metrolink/alerts/service-alerts.pb": encode([
         { id: "m1", alert: { headerText: { translation: [{ text: "Metrolink alert" }] } } },
     ]),
@@ -166,4 +177,26 @@ test("/api/gtfsrt lists agencies and whether keys are set", async () => {
     const byId = Object.fromEntries(body.map((a) => [a.id, a]));
     assert.equal(byId["lametro-rail"].configured, true);
     assert.equal(byId.metrolink.configured, false);
+});
+
+test("Foothill Transit feeds need no key and route pages use them", async () => {
+    const { status, body } = await get("/api/vehicles/foothilltransit/486");
+    assert.equal(status, 200);
+    assert.equal(body.agency, "foothill");
+    assert.deepEqual(Object.keys(body.vehicle_positions), ["2401"]);
+    const vp = requests.find((r) => r.url.includes("FeedType=VehiclePositions"));
+    assert.equal(vp.url, "https://gtfs-rt.myavail.cloud/GtfsProtoBuf?FeedLabel=Foothill&FeedType=VehiclePositions");
+    assert.deepEqual(vp.headers, {});
+});
+
+test("Pasadena Transit and OCTA are listed as configured without keys", async () => {
+    const { body } = await get("/api/gtfsrt");
+    const byId = Object.fromEntries(body.map((a) => [a.id, a]));
+    assert.equal(byId.pasadena.configured, true);
+    assert.equal(byId.octa.configured, true);
+    assert.deepEqual(byId.octa.feeds, ["vehicles", "trips"]);
+});
+
+test("OCTA has no alerts feed", async () => {
+    assert.equal((await get("/api/gtfsrt/octa/alerts")).status, 404);
 });

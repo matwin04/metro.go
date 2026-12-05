@@ -8,13 +8,16 @@ server with [node-gtfs-realtime](https://github.com/BlinkTagInc/node-gtfs-realti
 | LA Metro Rail (`lametro-rail`) | Swiftly | Swiftly | Swiftly | `SWIFTLY_API_KEY` |
 | LA Metro Bus (`lametro-bus`) | Swiftly | Swiftly | Swiftly | `SWIFTLY_API_KEY` |
 | Metrolink (`metrolink`) | Metrolink | Metrolink | Metrolink (public) | `METROLINK_API_KEY` |
+| Foothill Transit (`foothill`) | Avail | Avail | Avail | none |
+| Pasadena Transit (`pasadena`) | Pasadena Transit | Pasadena Transit | Pasadena Transit | none |
+| OCTA (`octa`) | OCTA | OCTA | not published | none |
 
 Endpoints (feeds are cached for 10 seconds):
 
 - `GET /api/gtfsrt`: agencies, their feeds, and whether each key is set
 - `GET /api/gtfsrt/:agency/:feed`: a whole feed as JSON (`vehicles`, `trips` or `alerts`)
 - `GET /api/gtfsrt/:agency/routes/:route_id/vehicles`: vehicles on one route, with delays
-- `GET /api/vehicles/:chateau/:route_id`: used by route pages; GTFS-RT for LA Metro and Metrolink, Catenary for other agencies
+- `GET /api/vehicles/:chateau/:route_id`: used by route pages; GTFS-RT for the agencies above, Catenary for other agencies
 
 A feed whose key is missing answers `503`. Get keys from
 [Swiftly](https://goswift.ly/realtime-api-key) and
