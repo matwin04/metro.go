@@ -1,12 +1,10 @@
 // =========================
-// MetroGO! live map (Leaflet)
-// Route lines + stops: prebuilt static GTFS in data/<agency>/ (/api/gtfs/...)
-// Vehicles, predictions, alerts: GTFS-realtime (/api/gtfsrt/..., /api/vehicle/..., /api/stop/...)
+// CONFIG
 // =========================
 
 const ICON_BASE = "https://lacmta.github.io/metro-iconography/";
 
-// Metro Rail lines get their official round letter icons.
+// Only routes listed here are drawn — anything else (missing/unknown route_code) is skipped.
 const ROUTES = {
   801: { name: "A Line", letter: "A", color: "#0072BC", icon: ICON_BASE + "Service_ALine.svg" },
   802: { name: "B Line", letter: "B", color: "#EB131B", icon: ICON_BASE + "Service_BLine.svg" },
@@ -16,601 +14,413 @@ const ROUTES = {
   807: { name: "K Line", letter: "K", color: "#E56DB1", icon: ICON_BASE + "Service_KLine.svg" }
 };
 
-const VEHICLE_POLL_MS = 15000;
-const ALERT_POLL_MS = 60000;
-const PANEL_POLL_MS = 15000;
-const STALE_SECONDS = 10 * 60; // hide vehicles not heard from in this long
-const MAX_STOPS_DRAWN = 4000;
-const DEFAULT_OFF = new Set(["lametro-bus"]); // ~2,000 buses: opt in
-const STORAGE_KEY = "metrogo.agencies";
+const WS_URL = "wss://api.metro.net/ws/LACMTA_Rail/vehicle_positions";
+const STALE_SECONDS = 120; // ignore positions older than this
+const REMOVE_AFTER_MS = 3 * 60000; // drop trains not heard from in this long
+const ANIMATION_MS = 1000; // marker glide duration
+const RECONNECT_MS = 5000;
+const PING_MS = 30000;
+
+const vehicles = {}; // id -> { marker, el, popup, routeCode, timestamp, lastSeen, data, anim }
+let selectedId = null;
 
 // =========================
-// HELPERS
+// MAP
 // =========================
 
-async function getJson(url) {
-  const res = await fetch(url);
-  const body = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(body.error || `${url} returned ${res.status}`);
-  return body;
+function initMap() {
+  const map = new maplibregl.Map({
+    container: "map",
+    style: "https://basemaps.cartocdn.com/gl/positron-gl-style/style.json",
+    center: [-118.25, 34.05],
+    zoom: 10,
+    minZoom: 8
+  });
+
+  map.addControl(new maplibregl.NavigationControl(), "top-left");
+  map.on("zoom", resizeMarkers);
+
+  return map;
 }
 
-function escapeHtml(str) {
-  return String(str ?? "")
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;");
+function markerSize() {
+  return map.getZoom() >= 14 ? 28 : 18;
 }
+
+function resizeMarkers() {
+  const size = markerSize();
+  for (const id in vehicles) {
+    vehicles[id].el.style.width = `${size}px`;
+    vehicles[id].el.style.height = `${size}px`;
+  }
+}
+
+// =========================
+// MARKERS
+// =========================
+
+function styleMarker(el, route) {
+  const size = markerSize();
+  el.style.width = `${size}px`;
+  el.style.height = `${size}px`;
+  el.style.borderRadius = "50%";
+  el.style.background = `#fff url(${route.icon}) no-repeat center/cover`;
+  el.style.boxShadow = `0 0 0 2px #fff, 0 1px 4px rgba(0,0,0,0.35)`;
+  el.style.cursor = "pointer";
+}
+
+function popupHtml(id, route, data) {
+  const v = data.vehicle;
+  const speed = v.position?.speed != null ? `${Math.round(v.position.speed * 2.23694)} mph` : "—";
+  const time = v.timestamp ? new Date(parseInt(v.timestamp, 10) * 1000).toLocaleTimeString() : "—";
+
+  return `
+    <div style="display:flex;align-items:center;justify-content:center;gap:6px;">
+      <img src="${route.icon}" style="width:24px;height:24px;border-radius:50%;">
+      <strong>${route.name}</strong>
+    </div>
+    <div style="text-align:center;margin-top:4px;">
+      Train Car #${id}<br>
+      Stop: ${v.stopId ?? "—"}<br>
+      Speed: ${speed}<br>
+      Data from ${time}
+    </div>`;
+}
+
+function createVehicle(id, route, data, lngLat, ts) {
+  const el = document.createElement("div");
+  el.className = "marker";
+  el.dataset.vehicleId = id;
+  el.dataset.route = data.route_code;
+  styleMarker(el, route);
+
+  const popup = new maplibregl.Popup({ offset: 12 }).setHTML(popupHtml(id, route, data));
+
+  const marker = new maplibregl.Marker({ element: el, anchor: "center" }).setLngLat(lngLat).setPopup(popup).addTo(map);
+
+  el.addEventListener("click", () => {
+    selectedId = id;
+    updateCard(id);
+  });
+
+  vehicles[id] = {
+    marker,
+    el,
+    popup,
+    routeCode: String(data.route_code),
+    timestamp: ts,
+    lastSeen: Date.now(),
+    data,
+    anim: null
+  };
+}
+
+function animateTo(vehicle, target) {
+  if (vehicle.anim) cancelAnimationFrame(vehicle.anim);
+
+  // No point animating in a background tab — just jump.
+  if (document.hidden) {
+    vehicle.marker.setLngLat(target);
+    return;
+  }
+
+  const start = vehicle.marker.getLngLat();
+  const dLng = target[0] - start.lng;
+  const dLat = target[1] - start.lat;
+  const t0 = performance.now();
+
+  const step = (now) => {
+    const p = Math.min((now - t0) / ANIMATION_MS, 1);
+    const eased = p < 0.5 ? 4 * p * p * p : 1 - Math.pow(-2 * p + 2, 3) / 2;
+    vehicle.marker.setLngLat([start.lng + dLng * eased, start.lat + dLat * eased]);
+    vehicle.anim = p < 1 ? requestAnimationFrame(step) : null;
+  };
+  vehicle.anim = requestAnimationFrame(step);
+}
+
+function removeVehicle(id) {
+  const v = vehicles[id];
+  if (!v) return;
+  if (v.anim) cancelAnimationFrame(v.anim);
+  v.marker.remove();
+  delete vehicles[id];
+  if (selectedId === id) selectedId = null;
+}
+
+function pruneVehicles() {
+  const now = Date.now();
+  for (const id in vehicles) {
+    if (now - vehicles[id].lastSeen > REMOVE_AFTER_MS) removeVehicle(id);
+  }
+}
+
+// =========================
+// DATA
+// =========================
+
+function handleMessage(data) {
+  const v = data?.vehicle;
+  if (!v || !v.position || !v.trip) return;
+
+  const route = ROUTES[data.route_code];
+  if (!route) return; // skip unknown routes — no more grey dots
+
+  const id = v.vehicle?.id || data.id;
+  const lat = Number(v.position.latitude);
+  const lng = Number(v.position.longitude);
+  if (!id || !Number.isFinite(lat) || !Number.isFinite(lng)) return;
+
+  const ts = parseInt(v.timestamp, 10) || 0;
+  if (ts && Date.now() / 1000 - ts > STALE_SECONDS) return;
+
+  const existing = vehicles[id];
+
+  if (!existing) {
+    createVehicle(id, route, data, [lng, lat], ts);
+  } else {
+    if (ts && existing.timestamp && ts <= existing.timestamp) return; // out-of-order/duplicate
+
+    existing.timestamp = ts;
+    existing.lastSeen = Date.now();
+    existing.data = data;
+
+    if (existing.routeCode !== String(data.route_code)) {
+      existing.routeCode = String(data.route_code);
+      existing.el.dataset.route = data.route_code;
+      styleMarker(existing.el, route);
+    }
+
+    animateTo(existing, [lng, lat]);
+    existing.popup.setHTML(popupHtml(id, route, data));
+  }
+
+  if (selectedId === id) updateCard(id);
+  setUpdateTime();
+}
+
+function setUpdateTime() {
+  const div = document.getElementById("update-time");
+  if (!div) return;
+  div.textContent = `Updated at ${new Date().toLocaleTimeString()}`;
+  div.style.fontSize = "12px";
+}
+
+// =========================
+// TRAIN CARD
+// =========================
 
 function setText(id, text) {
   const el = document.getElementById(id);
   if (el) el.textContent = text;
 }
 
-const clock = (sec) => (sec ? new Date(sec * 1000).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : "—");
+function updateCard(id) {
+  const vehicle = vehicles[id];
+  if (!vehicle) return;
 
-function untilText(sec, nowSec) {
-  if (!sec) return "—";
-  const min = Math.round((sec - nowSec) / 60);
-  return min <= 0 ? "Now" : `${min} min`;
-}
+  const route = ROUTES[vehicle.routeCode];
+  const v = vehicle.data.vehicle;
 
-function delayInfo(delay) {
-  if (delay == null) return null;
-  const min = Math.round(delay / 60);
-  if (min === 0) return { text: "On time", cls: "on-time" };
-  return min > 0 ? { text: `${min} min late`, cls: min >= 10 ? "very-late" : "late" } : { text: `${-min} min early`, cls: "early" };
-}
+  setText("trainId", id);
+  setText("train-headsign", `Metro ${route.name}`);
+  setText("train-route", `Trip ${v.trip?.tripId ?? "—"}`);
+  setText("nextStop", v.stopId ?? "—");
+  setText("trainSpeed", v.position?.speed != null ? `${Math.round(v.position.speed * 2.23694)} mph` : "—");
+  setText("trainSchedule", v.trip?.scheduleRelationship ?? "—");
+  setText("trainAdherence", "—");
 
-function translated(t) {
-  const list = t?.translation || [];
-  return (list.find((x) => !x.language || x.language.startsWith("en")) || list[0])?.text || "";
-}
-
-function isActive(alert, nowSec) {
-  const periods = alert.activePeriod || [];
-  if (!periods.length) return true;
-  return periods.some((p) => (!p.start || Number(p.start) <= nowSec) && (!p.end || Number(p.end) >= nowSec));
-}
-
-const isRail = (routeType) => routeType != null && Number(routeType) !== 3;
-
-// Line badge HTML, the same everywhere: Metro Rail icon, round rail badge, or square bus badge.
-function lineBadge(agencyId, route, size = "md") {
-  const metro = agencyId === "lametro-rail" && ROUTES[route?.route_id ?? route?.id];
-  if (metro) return `<img class="line-icon line-${size}" src="${metro.icon}" alt="${metro.name}" title="${metro.name}">`;
-  const label = route?.short_name || route?.long_name?.split(" ")[0] || route?.route_id || "?";
-  const shape = isRail(route?.type ?? route?.route_type) ? "line-round" : "line-square";
-  return `<span class="line-badge ${shape} line-${size}" style="background:${route?.color || "#555"};color:${route?.text_color || "#fff"}" title="${escapeHtml(route?.long_name || label)}">${escapeHtml(label)}</span>`;
-}
-
-function lineName(agencyId, route) {
-  const metro = agencyId === "lametro-rail" && ROUTES[route?.route_id];
-  if (metro) return metro.name;
-  if (isRail(route?.type)) return route?.long_name || route?.short_name || "Train";
-  return route?.short_name ? `Line ${route.short_name}` : route?.long_name || "Bus";
-}
-
-// =========================
-// MAP
-// =========================
-
-const map = L.map("map", { zoomControl: false, preferCanvas: true }).setView([34.05, -118.25], 11);
-L.control.zoom({ position: "bottomright" }).addTo(map);
-L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
-  maxZoom: 19,
-  attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
-}).addTo(map);
-
-map.createPane("routes").style.zIndex = 350;
-map.createPane("stops").style.zIndex = 450;
-const routeRenderer = L.canvas({ pane: "routes", padding: 0.3 });
-const stopRenderer = L.canvas({ pane: "stops", padding: 0.3 });
-
-// =========================
-// AGENCIES
-// =========================
-
-let agencies = []; // from /api/map/agencies, plus layers + state
-
-function enabledAgencies() {
-  return agencies.filter((a) => a.enabled);
-}
-
-function routeInfo(agency, routeId) {
-  if (!agency?.routes || routeId == null) return null;
-  // Some realtime feeds drop the "-13201" style suffix that static route_ids carry.
-  return agency.routes.get(String(routeId)) || agency.routes.get(String(routeId).split("-")[0]) || null;
-}
-
-function saveEnabled() {
-  try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(Object.fromEntries(agencies.map((a) => [a.id, a.enabled]))));
-  } catch {
-    // private mode: ignore
+  const badge = document.querySelector("#trainInfoCard .route-badge");
+  if (badge) {
+    badge.textContent = route.letter;
+    badge.style.background = route.color;
   }
 }
 
-function loadEnabled() {
-  try {
-    return JSON.parse(localStorage.getItem(STORAGE_KEY)) || {};
-  } catch {
-    return {};
-  }
-}
+// =========================
+// WEBSOCKET
+// =========================
 
-function markAgencyStatus(agency, text) {
-  const el = document.querySelector(`[data-agency-status="${agency.id}"]`);
-  if (el) el.textContent = text;
-}
+function connectVehicleFeed(url) {
+  const ws = new WebSocket(url);
+  let pingTimer = null;
 
-async function loadAgencyStatic(agency) {
-  if (agency.staticLoaded) return;
-  agency.staticLoaded = true;
-  agency.routes = new Map();
-  agency.stops = [];
-  agency.routeLayer = L.layerGroup();
-  agency.stopLayer = L.layerGroup();
-  agency.vehicleLayer = L.layerGroup();
-  agency.markers = new Map();
-  if (agency.enabled) showAgencyLayers(agency, true);
+  ws.onopen = () => {
+    console.log("WebSocket connected");
+    pingTimer = setInterval(() => {
+      if (ws.readyState === WebSocket.OPEN) ws.send("ping");
+    }, PING_MS);
+  };
 
-  try {
-    const routes = await getJson(`/api/gtfs/${agency.id}/routes.geojson`);
-    for (const f of routes.features) {
-      const p = f.properties;
-      agency.routes.set(String(p.route_id), p);
-      const short = String(p.route_id).split("-")[0];
-      if (!agency.routes.has(short)) agency.routes.set(short, p);
+  ws.onmessage = (event) => {
+    try {
+      handleMessage(JSON.parse(event.data));
+    } catch (err) {
+      // non-JSON frames (e.g. pong) land here; ignore them
     }
-    const rail = agency.id === "lametro-rail" || agency.id === "metrolink";
-    L.geoJSON(routes, {
-      renderer: routeRenderer,
-      pane: "routes",
-      interactive: false,
-      style: (f) => ({
-        color: f.properties.color,
-        weight: isRail(f.properties.route_type) || rail ? 5 : 3,
-        opacity: isRail(f.properties.route_type) || rail ? 0.85 : 0.45
-      })
-    }).addTo(agency.routeLayer);
+  };
 
-    const stops = await getJson(`/api/gtfs/${agency.id}/stops.geojson`);
-    agency.stops = stops.features.map((f) => ({ ...f.properties, lat: f.geometry.coordinates[1], lng: f.geometry.coordinates[0] }));
-    agency.stopMinZoom = rail ? 12 : 15;
-    drawStops();
-  } catch (err) {
-    console.error(`${agency.name} map data error:`, err);
-    markAgencyStatus(agency, "No lines");
-  }
+  ws.onerror = (err) => console.error("WebSocket error:", err);
+
+  ws.onclose = () => {
+    console.log("WebSocket closed — reconnecting");
+    clearInterval(pingTimer);
+    setTimeout(() => connectVehicleFeed(url), RECONNECT_MS);
+  };
+
+  return ws;
 }
+// Predictions
 
-function showAgencyLayers(agency, visible) {
-  for (const layer of [agency.routeLayer, agency.stopLayer, agency.vehicleLayer]) {
-    if (!layer) continue;
-    if (visible) layer.addTo(map);
-    else layer.remove();
-  }
-}
+async function loadStopTimes(stop) {
+  const now = new Date().toISOString();
+  const url = `https://api.goswift.ly/real-time/lametro-rail/predictions` + `?stop=80214`;
 
-// Stops are drawn only for the visible area, and only zoomed in far enough.
-function drawStops() {
-  const bounds = map.getBounds().pad(0.2);
-  const zoom = map.getZoom();
-  for (const agency of agencies) {
-    if (!agency.stopLayer) continue;
-    agency.stopLayer.clearLayers();
-    if (!agency.enabled || zoom < (agency.stopMinZoom ?? 99)) continue;
-    let drawn = 0;
-    for (const s of agency.stops) {
-      if (drawn >= MAX_STOPS_DRAWN) break;
-      if (!bounds.contains([s.lat, s.lng])) continue;
-      drawn++;
-      L.circleMarker([s.lat, s.lng], {
-        renderer: stopRenderer,
-        pane: "stops",
-        radius: s.station ? 6 : zoom >= 17 ? 5 : 4,
-        color: s.station ? "#111827" : "#6b7280",
-        weight: s.station ? 2.5 : 1.5,
-        fillColor: "#ffffff",
-        fillOpacity: 1
-      })
-        .on("click", () => openStopPanel(agency.id, s.stop_id))
-        .addTo(agency.stopLayer);
-    }
-  }
-}
-map.on("moveend", drawStops);
+  console.log(url);
+  lastStop = stop;
+  document.getElementById("selected-stop").textContent = `${stop.name} (${stop.id})`;
 
-// =========================
-// VEHICLES
-// =========================
-
-function vehicleIcon(agency, route, routeId) {
-  const metro = agency.id === "lametro-rail" && ROUTES[route?.route_id ?? routeId];
-  if (metro) {
-    return L.divIcon({ className: "vehicle-marker", html: `<img class="vehicle-rail-icon" src="${metro.icon}" alt="${metro.name}">`, iconSize: [30, 30] });
-  }
-  const label = route?.short_name || String(routeId ?? "").split("-")[0] || "•";
-  const shape = isRail(route?.route_type) ? "vehicle-round" : "vehicle-square";
-  const html = `<span class="vehicle-badge ${shape}" style="background:${route?.color || agency.color};color:${route?.text_color || "#fff"}">${escapeHtml(label.slice(0, 5))}</span>`;
-  return L.divIcon({ className: "vehicle-marker", html, iconSize: null });
-}
-
-async function pollAgency(agency) {
-  if (!agency.enabled || !agency.vehicles) return;
   try {
-    const feed = await getJson(`/api/gtfsrt/${agency.id}/vehicles`);
-    const nowSec = Date.now() / 1000;
-    const seen = new Set();
-    for (const e of feed.entity || []) {
-      const v = e.vehicle;
-      const lat = Number(v?.position?.latitude);
-      const lng = Number(v?.position?.longitude);
-      if (!Number.isFinite(lat) || !Number.isFinite(lng) || (lat === 0 && lng === 0)) continue;
-      const ts = Number(v.timestamp) || 0;
-      if (ts && nowSec - ts > STALE_SECONDS) continue;
-      const id = String(v.vehicle?.id || e.id);
-      const routeId = v.trip?.routeId;
-      const route = routeInfo(agency, routeId);
-      seen.add(id);
+    const response = await fetch(url);
+    const data = await response.json();
 
-      let m = agency.markers.get(id);
-      if (!m) {
-        m = L.marker([lat, lng], { icon: vehicleIcon(agency, route, routeId), riseOnHover: true, keyboard: false });
-        m.on("click", () => openVehiclePanel(agency.id, id));
-        m.addTo(agency.vehicleLayer);
-        agency.markers.set(id, m);
-      } else {
-        m.setLatLng([lat, lng]);
-        if (m.routeId !== routeId) m.setIcon(vehicleIcon(agency, route, routeId));
-      }
-      m.routeId = routeId;
-      m.setZIndexOffset(agency.id === "lametro-rail" || agency.id === "metrolink" ? 1000 : 0);
-    }
-    for (const [id, m] of agency.markers) {
-      if (!seen.has(id)) {
-        m.remove();
-        agency.markers.delete(id);
-      }
-    }
-    markAgencyStatus(agency, String(agency.markers.size));
-    updateVehicleCount();
-    setUpdateTime();
-  } catch (err) {
-    console.error(`${agency.name} vehicles error:`, err);
-    markAgencyStatus(agency, "Offline");
+    const list = document.getElementById("stopTimesTable_body");
+
+    list.innerHTML = "";
+
+    const stopTimes = data.stopTimes || [];
+    stopTimes.forEach((item) => {
+      const scheduled = item.place?.scheduledDeparture;
+      const realtime = item.place?.departure;
+      const scheduledTime = scheduled
+        ? new Date(scheduled).toLocaleTimeString([], {
+            hour: "numeric",
+            minute: "2-digit"
+          })
+        : "";
+
+      const realtimeTime = realtime
+        ? new Date(realtime).toLocaleTimeString([], {
+            hour: "numeric",
+            minute: "2-digit"
+          })
+        : "";
+
+      const delayInfo = item.realTime ? getDelayInfo(scheduled, realtime) : null;
+
+      const row = document.createElement("div");
+      row.className = "departure-row";
+
+      const routeColor = routeOrModeColor(item.routeColor, item.mode);
+
+      const modeMeta = MODE_META[item.mode] || DEFAULT_MODE_META;
+
+      row.innerHTML = `
+                <div class="departure-main">
+                    <span class="route-pill" style="
+                        background:${routeColor};
+                        color:#${item.routeTextColor || "ffffff"};
+                    ">
+                        ${item.routeShortName || item.displayName}
+                    </span>
+
+                    <div class="departure-info">
+                        <div class="departure-headsign">${item.headsign || ""}</div>
+                        <div class="departure-sub">
+                            <span class="mode-badge" style="--marker-color:${routeOrModeColor(item.routeColor, item.mode)}">
+                                <i class="mdi ${modeMeta.icon}"></i>
+                                ${item.mode ? item.mode.replaceAll("_", " ") : ""}
+                            </span>
+                            <span class="departure-agency">${item.agencyName || ""}</span>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="departure-time">
+                    <span class="time-scheduled${delayInfo && delayInfo.diffMin !== 0 ? " time-scheduled--adjusted" : ""}">${scheduledTime}</span>
+                    ${
+                      item.realTime
+                        ? `<span class="time-realtime status-${delayInfo.status}">
+                                    <i class="mdi mdi-circle-medium"></i>
+                                    ${realtimeTime} · ${delayInfo.label}
+                               </span>`
+                        : ""
+                    }
+                </div>
+            `;
+
+      row.addEventListener("click", () => loadTripDetails(item.tripId));
+
+      list.appendChild(row);
+    });
+  } catch (error) {
+    console.error("Stop times error:", error);
   }
 }
-
-function pollAll() {
-  for (const agency of enabledAgencies()) pollAgency(agency);
-}
-
-function updateVehicleCount() {
-  setText("vehicle-count", String(enabledAgencies().reduce((sum, a) => sum + (a.markers?.size || 0), 0)));
-}
-
-function setUpdateTime() {
-  setText("update-time", `Updated at ${new Date().toLocaleTimeString()}`);
-}
-
-// =========================
-// AGENCY TOGGLES
-// =========================
-
-async function toggleAgency(agency, on) {
-  agency.enabled = on;
-  saveEnabled();
-  if (on) {
-    await loadAgencyStatic(agency);
-    showAgencyLayers(agency, true);
-    pollAgency(agency);
-  } else {
-    showAgencyLayers(agency, false);
-    markAgencyStatus(agency, agency.vehicles ? "" : "No key");
-  }
-  drawStops();
-  updateVehicleCount();
-  loadAlerts();
-}
-
-function renderAgencyControls() {
-  const list = document.getElementById("agency-list");
-  if (!list) return;
-  list.innerHTML = agencies
-    .map(
-      (a) => `
-      <div class="form-check form-switch agency-row">
-        <input class="form-check-input" type="checkbox" role="switch" id="agency-${a.id}" data-agency="${a.id}" ${a.enabled ? "checked" : ""}>
-        <label class="form-check-label" for="agency-${a.id}">
-          <span class="agency-swatch" style="background:${a.color}"></span>
-          <span class="text-truncate">${escapeHtml(a.name)}</span>
-        </label>
-        <span class="badge rounded-pill text-bg-light border" data-agency-status="${a.id}">${a.vehicles ? "" : "No key"}</span>
-      </div>`
-    )
-    .join("");
-  list.addEventListener("change", (e) => {
-    const agency = agencies.find((a) => a.id === e.target.dataset.agency);
-    if (agency) toggleAgency(agency, e.target.checked);
-  });
-}
-
-async function initAgencies() {
-  try {
-    agencies = await getJson("/api/map/agencies");
-  } catch (err) {
-    console.error("Agency list error:", err);
-    agencies = [];
-  }
-  const saved = loadEnabled();
-  for (const a of agencies) a.enabled = saved[a.id] ?? !DEFAULT_OFF.has(a.id);
-  renderAgencyControls();
-  // On phones the header shares the screen with the alerts sheet: start collapsed.
-  if (window.matchMedia("(max-width: 768px)").matches) document.querySelector(".agencies")?.removeAttribute("open");
-  await Promise.all(enabledAgencies().map(loadAgencyStatic));
-  pollAll();
-  loadAlerts();
-}
-
-// =========================
-// SERVICE ALERTS
-// =========================
-
-function alertHtml(agency, a) {
-  const routeIds = [...new Set((a.informedEntity || []).map((ie) => ie.routeId).filter(Boolean))];
-  const badges = routeIds
-    .map((r) => {
-      const info = routeInfo(agency, r);
-      return lineBadge(agency.id, info ? { ...info, type: info.route_type } : { route_id: r, short_name: String(r).split("-")[0], color: agency.color }, "sm");
-    })
-    .join("");
-  const desc = translated(a.descriptionText);
-  return `
-    <div class="list-group-item px-3 py-2">
-      <div class="d-flex flex-wrap align-items-center gap-1 mb-1">
-        <span class="badge agency-chip" style="--agency-color:${agency.color}">${escapeHtml(agency.name)}</span>${badges}
-      </div>
-      <div class="fw-semibold small">${escapeHtml(translated(a.headerText))}</div>
-      ${desc ? `<div class="small text-body-secondary">${escapeHtml(desc)}</div>` : ""}
-    </div>`;
-}
-
-async function loadAlerts() {
-  const list = document.getElementById("alerts-list");
-  if (!list) return;
-  const shown = enabledAgencies().filter((a) => a.alerts);
-  const note = (text) => `<p class="text-body-secondary small p-3 mb-0">${text}</p>`;
-  if (!shown.length) {
-    list.innerHTML = note("No agencies with alerts are turned on.");
-    return;
-  }
-  const nowSec = Date.now() / 1000;
-  const results = await Promise.allSettled(shown.map((a) => getJson(`/api/gtfsrt/${a.id}/alerts`)));
-  const html = [];
-  let failed = 0;
-  results.forEach((r, i) => {
-    if (r.status !== "fulfilled") return failed++;
-    for (const e of r.value.entity || []) {
-      if (e.alert && isActive(e.alert, nowSec)) html.push(alertHtml(shown[i], e.alert));
-    }
-  });
-  if (html.length) list.innerHTML = `<div class="list-group list-group-flush">${html.join("")}</div>`;
-  else list.innerHTML = note(failed === shown.length ? "Alerts unavailable right now." : "No active alerts.");
-}
-
-// =========================
-// SIDE PANEL: station arrivals or vehicle trip
-// =========================
-
-let panel = null; // { kind, agencyId, id, timer }
-let selectedMarker = null;
-
-function panelEl() {
-  return document.getElementById("sidepanel");
-}
-
-function closePanel() {
-  if (panel) clearInterval(panel.timer);
-  panel = null;
-  selectedMarker?.getElement()?.classList.remove("is-selected");
-  selectedMarker = null;
-  panelEl().hidden = true;
-}
-
-function openPanel(kind, agencyId, id) {
-  closePanel();
-  const el = panelEl();
-  el.hidden = false;
-  el.innerHTML = `<div class="d-flex align-items-center justify-content-center gap-2 p-5 text-body-secondary">
-    <span class="spinner-border spinner-border-sm" aria-hidden="true"></span> Loading…</div>`;
-  panel = { kind, agencyId, id: String(id), timer: setInterval(refreshPanel, PANEL_POLL_MS) };
-  if (kind === "vehicle") {
-    selectedMarker = agencies.find((a) => a.id === agencyId)?.markers?.get(String(id)) || null;
-    selectedMarker?.getElement()?.classList.add("is-selected");
-  }
-  refreshPanel();
-}
-
-const openStopPanel = (agencyId, stopId) => openPanel("stop", agencyId, stopId);
-const openVehiclePanel = (agencyId, vehicleId) => openPanel("vehicle", agencyId, vehicleId);
-
-async function refreshPanel() {
-  if (!panel) return;
-  const { kind, agencyId, id } = panel;
-  const url = kind === "stop" ? `/api/stop/${encodeURIComponent(agencyId)}/${encodeURIComponent(id)}` : `/api/vehicle/${encodeURIComponent(agencyId)}/${encodeURIComponent(id)}`;
-  try {
-    const d = await getJson(url);
-    if (panel?.id !== id) return;
-    panelEl().style.setProperty("--route", kind === "vehicle" ? d.route.color : "#111827");
-    panelEl().innerHTML = kind === "stop" ? stopPanelHtml(d) : vehiclePanelHtml(d);
-  } catch (err) {
-    if (panel?.id !== id) return;
-    panelEl().innerHTML = `
-      ${panelHead("", `${kind === "stop" ? "Stop" : "Vehicle"} ${escapeHtml(id)}`, "")}
-      <div class="alert alert-warning mx-4">${escapeHtml(err.message)}</div>`;
-  }
-}
-
-function agencyMark(agency) {
-  const letter = agency.id.startsWith("lametro") ? "M" : agency.name[0];
-  const bg = agency.id.startsWith("lametro") ? "#1f2937" : agency.color;
-  return `<span class="sp-agency" style="background:${bg}">${escapeHtml(letter)}</span>`;
-}
-
-function panelHead(markHtml, titleHtml, subHtml) {
-  return `
-    <div class="sp-accent"></div>
-    <div class="card-body d-flex align-items-start gap-3 pb-2 px-4 pt-4">
-      ${markHtml}
-      <div class="flex-grow-1 min-w-0">
-        <h2 class="sp-title mb-1">${titleHtml}</h2>
-        ${subHtml ? `<div class="text-body-secondary">${subHtml}</div>` : ""}
-      </div>
-      <button type="button" class="btn-close sp-close" aria-label="Close"></button>
-    </div>`;
-}
-
-const sectionLabel = (text, extra = "") => `<div class="text-uppercase text-body-secondary small-caps px-4 pt-3 pb-1 ${extra}">${text}</div>`;
-
-function stopPanelHtml(d) {
-  const kind = d.stop.station ? "station" : "stop";
-  const sub = `${d.agency.name} ${kind}${d.stop.code && d.stop.code !== d.stop.id ? ` · #${d.stop.code}` : ""}`;
-  const rows = d.arrivals
-    .map((a) => {
-      const vehicleWord = isRail(a.route.type) ? "Car" : "Bus";
-      const meta = [lineName(d.agency.id, a.route), a.vehicle ? `${vehicleWord} ${a.vehicle}` : null].filter(Boolean).join(" · ");
-      return `
-        <li class="list-group-item sp-row">
-          ${lineBadge(d.agency.id, a.route)}
-          <div class="flex-grow-1 min-w-0">
-            <div class="sp-row-title text-truncate">${a.headsign ? `To ${escapeHtml(a.headsign)}` : escapeHtml(lineName(d.agency.id, a.route))}</div>
-            <div class="small text-body-secondary text-truncate">${escapeHtml(meta)}</div>
-          </div>
-          <div class="sp-row-time"><strong>${untilText(a.time, d.now)}</strong><small class="text-body-secondary">${clock(a.time)}</small></div>
-        </li>`;
-    })
-    .join("");
-  return `
-    ${panelHead(agencyMark(d.agency), escapeHtml(d.stop.name), escapeHtml(sub))}
-    ${d.lines.length ? `<div class="d-flex flex-wrap gap-1 px-4 pb-1">${d.lines.map((l) => lineBadge(d.agency.id, l)).join("")}</div>` : ""}
-    ${sectionLabel("Next arrivals")}
-    <div class="sp-scroll">
-      ${
-        rows
-          ? `<ul class="list-group list-group-flush">${rows}</ul>`
-          : `<p class="text-body-secondary px-4 py-3 mb-0">${d.live ? "No arrivals predicted right now." : "Live predictions aren't available for this agency right now."}</p>`
-      }
-    </div>
-    ${d.live ? `<div class="card-footer bg-transparent text-end small text-body-secondary">Predictions from ${escapeHtml(d.source)}</div>` : ""}`;
-}
-
-const STATUS_BADGE = { "on-time": "text-bg-success", early: "text-bg-primary", late: "text-bg-warning", "very-late": "text-bg-danger", unknown: "text-bg-secondary" };
-
-function vehiclePanelHtml(d) {
-  const r = { ...d.route, route_id: d.route.id };
-  const title = `${lineName(d.agency.id, r)}${d.trip.headsign ? ` to ${d.trip.headsign}` : ""}`;
-  const sub = [r.type === 3 ? r.long_name : d.agency.name, `${d.vehicle.kind} ${d.vehicle.label}`].filter(Boolean).join(" · ");
-  const next = d.next_stop;
-  const status = delayInfo(next?.delay);
-  const progress = d.progress.done != null && d.progress.total ? `${d.progress.done} of ${d.progress.total} stops done` : "—";
-  const statusLabel = d.live ? "Live predictions" : d.schedule ? "Scheduled times" : "Location only";
-  const statusCls = d.live ? status?.cls || "on-time" : "unknown";
-  const rows = d.upcoming
-    .map((s, i) => {
-      const dl = delayInfo(s.delay);
-      const late = dl && dl.cls !== "on-time" ? `<div class="small ${dl.cls === "early" ? "text-primary" : "text-warning-emphasis"}">${dl.text}</div>` : "";
-      return `
-        <li class="list-group-item sp-row sp-stop${i === 0 ? " is-next" : ""}${s.skipped ? " is-skipped" : ""}" data-stop="${escapeHtml(s.stop_id || "")}">
-          <span class="sp-stop-num">${i + 1}.</span>
-          <div class="flex-grow-1 min-w-0">
-            <div class="sp-row-title text-truncate">${escapeHtml(s.name)}</div>
-            ${late}
-          </div>
-          <div class="sp-row-time"><strong>${s.skipped ? "Skipped" : untilText(s.time, d.now)}</strong><small class="text-body-secondary">${clock(s.time)}</small></div>
-        </li>`;
-    })
-    .join("");
-  const source = agencies.find((a) => a.id === d.agency.id)?.source || d.agency.name;
-  return `
-    ${panelHead(lineBadge(d.agency.id, r, "lg"), escapeHtml(title), escapeHtml(sub))}
-    <div class="px-4 pb-2 d-flex align-items-center gap-2">
-      <span class="badge rounded-pill ${STATUS_BADGE[statusCls]}"><i class="mdi mdi-${d.live ? "access-point" : "clock-outline"} me-1"></i>${statusLabel}</span>
-      ${d.live && status ? `<span class="small text-body-secondary">${escapeHtml(status.text)}</span>` : ""}
-    </div>
-    <div class="sp-scroll">
-      ${sectionLabel("Current trip")}
-      <div class="px-4">
-        <div class="fw-semibold">${escapeHtml(r.desc || r.long_name || title)}</div>
-        <div class="small text-body-secondary font-monospace">Trip ${escapeHtml(d.trip.id || "—")}</div>
-      </div>
-      <dl class="sp-meta mx-4 my-3 py-3 border-top border-bottom">
-        <div><dt>Progress</dt><dd title="${escapeHtml(progress)}">${escapeHtml(progress)}</dd></div>
-        <div><dt>Started</dt><dd>${clock(d.trip.started)}</dd></div>
-        <div><dt>Next stop</dt><dd title="${escapeHtml(next?.name || "")}">${next ? `${escapeHtml(next.name)} · ${untilText(next.time, d.now)}` : "—"}</dd></div>
-        <div><dt>Speed</dt><dd>${d.vehicle.speed_mph != null ? `${d.vehicle.speed_mph} mph` : "—"}</dd></div>
-        <div><dt>Stops left</dt><dd>${d.progress.left ?? "—"}</dd></div>
-        <div><dt>Updated</dt><dd>${clock(d.vehicle.updated)}</dd></div>
-      </dl>
-      ${sectionLabel("Upcoming stops", "pt-0")}
-      ${rows ? `<ul class="list-group list-group-flush">${rows}</ul>` : `<p class="text-body-secondary px-4 py-3 mb-0">No upcoming stops in the feed for this vehicle.</p>`}
-    </div>
-    ${d.live ? `<div class="card-footer bg-transparent text-end small text-body-secondary">Predictions from ${escapeHtml(source)}</div>` : ""}`;
-}
-
-panelEl().addEventListener("click", (e) => {
-  if (e.target.closest(".sp-close")) return closePanel();
-  const stopRow = e.target.closest(".sp-stop[data-stop]");
-  if (stopRow?.dataset.stop && panel) openStopPanel(panel.agencyId, stopRow.dataset.stop);
-});
-document.addEventListener("keydown", (e) => {
-  if (e.key === "Escape") closePanel();
-});
-
 // =========================
 // LAX OVERLAY
 // =========================
 
 function addLaxLayer() {
-  fetch("/public/data/LAX.geojson")
-    .then((r) => r.json())
-    .then((data) => {
-      L.geoJSON(data, {
-        pane: "routes",
-        style: (f) => ({
-          color: f.properties.stroke || "#374151",
-          weight: 1.5,
-          fillColor: f.properties.fill || "#6b7280",
-          fillOpacity: 0.2
-        }),
-        pointToLayer: (f, latlng) =>
-          L.circleMarker(latlng, {
-            pane: "stops",
-            radius: 5,
-            color: "#fff",
-            weight: 1.5,
-            fillColor: f.properties["marker-color"] || "#111827",
-            fillOpacity: 1
-          }),
-        onEachFeature: (f, layer) => {
-          const name = f.properties.name ?? f.properties.Name;
-          if (name) layer.bindPopup(`<strong>${escapeHtml(name)}</strong>`);
-        }
-      }).addTo(map);
-    })
-    .catch((err) => console.error("LAX overlay error:", err));
-}
+  map.addSource("lax", {
+    type: "geojson",
+    data: "/public/data/LAX.geojson" // served from /public/data/LAX.geojson
+  });
 
+  // Polygons (terminals, airfield, etc.)
+  map.addLayer({
+    id: "lax-fill",
+    type: "fill",
+    source: "lax",
+    filter: ["==", ["geometry-type"], "Polygon"],
+    paint: {
+      "fill-color": ["coalesce", ["get", "fill"], "#6b7280"],
+      "fill-opacity": 0.25
+    }
+  });
+
+  map.addLayer({
+    id: "lax-outline",
+    type: "line",
+    source: "lax",
+    filter: ["in", ["geometry-type"], ["literal", ["Polygon", "LineString"]]],
+    paint: {
+      "line-color": ["coalesce", ["get", "stroke"], "#374151"],
+      "line-width": ["interpolate", ["linear"], ["zoom"], 10, 1, 15, 3]
+    }
+  });
+
+  // Points (stops, labels, etc.)
+  map.addLayer({
+    id: "lax-points",
+    type: "circle",
+    source: "lax",
+    filter: ["==", ["geometry-type"], "Point"],
+    paint: {
+      "circle-radius": ["interpolate", ["linear"], ["zoom"], 10, 3, 15, 6],
+      "circle-color": ["coalesce", ["get", "marker-color"], "#111827"],
+      "circle-stroke-color": "#fff",
+      "circle-stroke-width": 1.5
+    }
+  });
+
+  // Popup with the feature's name on click
+  map.on("click", "lax-points", (e) => {
+    const p = e.features[0].properties;
+    new maplibregl.Popup({ offset: 8 })
+      .setLngLat(e.lngLat)
+      .setHTML(`<strong>${p.name ?? p.Name ?? "LAX"}</strong>`)
+      .addTo(map);
+  });
+  map.on("mouseenter", "lax-points", () => (map.getCanvas().style.cursor = "pointer"));
+  map.on("mouseleave", "lax-points", () => (map.getCanvas().style.cursor = ""));
+}
 // =========================
 // START
 // =========================
 
-addLaxLayer();
-initAgencies();
-setInterval(pollAll, VEHICLE_POLL_MS);
-setInterval(loadAlerts, ALERT_POLL_MS);
-document.addEventListener("visibilitychange", () => {
-  if (!document.hidden) pollAll();
+const map = initMap();
+map.on("load", () => {
+  connectVehicleFeed(WS_URL);
+  addLaxLayer();
+  setInterval(pruneVehicles, 15000);
 });

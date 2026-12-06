@@ -2,9 +2,7 @@
 <html lang="en">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Routes | MetroGO!</title>
-    {{> head}}
+    <title>Title</title>
     <script defer
   data-domain="metrogo.app"
   src="https://clickport.io/tracker.js">
@@ -13,13 +11,8 @@
 </head>
 <body>
 {{> navbar}}
-<main class="container py-4">
-<h1 class="h3 mb-3">Routes</h1>
-<div class="table-responsive">
-<table class="table table-striped table-hover align-middle">
-    <thead>
-    <tr><th>Route ID</th><th>Short name</th><th>Long name</th><th>Agency</th></tr>
-    </thead>
+<table class="table">
+    <thead></thead>
     <tbody>
     {{#each routes}}
     <tr class="agency-row" data-agency="{{agency_id}}">
@@ -31,8 +24,6 @@
     {{/each}}
     </tbody>
 </table>
-</div>
-</main>
 
 <script>
     window.va =
@@ -66,7 +57,6 @@
     });
 </script>
 
-{{> scripts}}
 <!-- Cloudflare Web Analytics --><script type='module' src='https://static.cloudflareinsights.com/beacon.min.js' data-cf-beacon='{"token": "35b2170be4824033bf6aeb1bd7d1938b"}'></script><!-- End Cloudflare Web Analytics -->
 </body>
 </html>

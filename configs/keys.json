@@ -1,4 +1,0 @@
-{
-  "_comment": "Committed on purpose so the app works without env vars. An environment variable with the same name overrides a value here.",
-  "SWIFTLY_API_KEY": "be6c2a5933d80f7704d2eac5906065c9"
-}

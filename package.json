@@ -6,15 +6,14 @@
   "scripts": {
     "start": "node main.js",
     "dev": "nodemon main.js",
-    "test": "node --test",
-    "config": "node scripts/build-config.js socal"
+    "test": "echo \"Error: no test specified\" && exit 1"
   },
   "repository": {
     "type": "git",
     "url": "git+https://github.com/matwin04/metro.go.git"
   },
   "keywords": [],
-  "author": "matwin04",
+  "author": "Micheal Balls Penis",
   "license": "ISC",
   "type": "module",
   "bugs": {
@@ -25,16 +24,14 @@
     "@motis-project/motis-client": "^2.11.2",
     "amtrak": "^3.0.14",
     "better-sqlite3": "^12.6.2",
-    "dotenv": "^17.4.2",
+    "dotenv": "^17.2.3",
     "express": "^5.2.1",
     "express-handlebars": "^8.0.5",
     "express-session": "^1.19.0",
+    "gtfs": "^4.18.3",
     "gtfs-realtime": "^0.4.3",
     "gtfs-to-geojson": "^3.8.5",
     "multer": "^2.0.2",
     "postgres": "^3.4.9"
-  },
-  "devDependencies": {
-    "gtfs-realtime-bindings": "^1.1.1"
   }
 }

@@ -11,9 +11,6 @@ import session from "express-session";
 //import gtfsRealtime from "gtfs-realtime";
 //import {runAll} from "./gtfsrt.js";
 import {getAllEvents, getEvent, getRouteInfo, getRealtimeVehiclesForRoute, getAgencyRoutes} from "./catenary.js"
-import { AGENCIES, FEED_TYPES, FeedError, agencyForRoute, getFeed, getRouteVehicles, isConfigured } from "./gtfsrt.js";
-import { STATIC_FEEDS, getMapData } from "./gtfsstatic.js";
-import { getStopArrivals, getVehicleTrip } from "./vehicletrip.js";
 dotenv.config();
 
 const app = express();
@@ -211,112 +208,19 @@ app.get("/api/catenarymaps/vehicles/:chateau/:route_id", async (req, res) => {
     }
 });
 
-// =============================================
-// LIVE DATA: official GTFS-realtime feeds (see gtfsrt.js)
-// =============================================
-
-function sendFeedError(res, err) {
-    console.error("GTFS-RT error:", err.message);
-    const status = err instanceof FeedError ? err.status : 502;
-    res.status(status).json({ error: err.message });
-}
-
-// List of agencies and feeds, and whether each one's API key is configured.
-app.get("/api/gtfsrt", (req, res) => {
-    res.json(Object.entries(AGENCIES).map(([id, a]) => ({
-        id,
-        name: a.name,
-        feeds: FEED_TYPES.filter((t) => a.urls[t]),
-        configured: isConfigured(a),
-    })));
+app.get("/testing", async (req, res) => {
+    res.render("rawgtfs");
+});
+app.get("/maps", async (req, res) => {
+    res.render("maps");
 });
 
-// Raw feed as JSON: /api/gtfsrt/lametro-rail/vehicles, /api/gtfsrt/metrolink/alerts, ...
-app.get("/api/gtfsrt/:agency/:feed", async (req, res) => {
-    try {
-        res.json(await getFeed(req.params.agency, req.params.feed));
-    } catch (err) {
-        sendFeedError(res, err);
-    }
+app.get("/maps/bikemap", async (req, res) => {
+    res.render("bikemap");
 });
 
-// Vehicles on one route, with delays from trip updates.
-app.get("/api/gtfsrt/:agency/routes/:route_id/vehicles", async (req, res) => {
-    try {
-        res.json(await getRouteVehicles(req.params.agency, req.params.route_id));
-    } catch (err) {
-        sendFeedError(res, err);
-    }
-});
-
-// Route page vehicles: GTFS-RT for LA Metro and Metrolink, Catenary for anything else.
-app.get("/api/vehicles/:chateau/:route_id", async (req, res) => {
-    const { chateau, route_id } = req.params;
-    const agency = agencyForRoute(chateau, route_id);
-    try {
-        if (agency) return res.json(await getRouteVehicles(agency, route_id));
-        res.json(await getRealtimeVehiclesForRoute(chateau, route_id));
-    } catch (err) {
-        sendFeedError(res, err);
-    }
-});
-
-// Everything the map's vehicle panel shows: trip, progress, next and upcoming stops.
-app.get("/api/vehicle/:agency/:vehicle_id", async (req, res) => {
-    try {
-        res.json(await getVehicleTrip(req.params.agency, req.params.vehicle_id));
-    } catch (err) {
-        sendFeedError(res, err);
-    }
-});
-
-// Station / stop panel: lines serving the stop and its next arrivals.
-app.get("/api/stop/:agency/:stop_id", async (req, res) => {
-    try {
-        res.json(await getStopArrivals(req.params.agency, req.params.stop_id));
-    } catch (err) {
-        sendFeedError(res, err);
-    }
-});
-
-// =============================================
-// MAP DATA: route lines + stops from static GTFS (see gtfsstatic.js)
-// =============================================
-
-// Agencies the home map can show, with their colors and which live feeds work.
-app.get("/api/map/agencies", (req, res) => {
-    res.json(Object.entries(STATIC_FEEDS).map(([id, feed]) => {
-        const rt = AGENCIES[id];
-        return {
-            id,
-            name: feed.name,
-            color: feed.color,
-            source: rt?.source || feed.name,
-            vehicles: Boolean(rt?.urls.vehicles) && isConfigured(rt),
-            alerts: Boolean(rt?.urls.alerts) && (isConfigured(rt) || Boolean(rt.noKey?.includes("alerts"))),
-        };
-    }));
-});
-
-// /api/gtfs/:agency/routes.geojson and /api/gtfs/:agency/stops.geojson
-app.get("/api/gtfs/:agency/:layer", async (req, res) => {
-    const layer = { "routes.geojson": "routes", "stops.geojson": "stops" }[req.params.layer];
-    if (!layer) return res.status(404).json({ error: "Use routes.geojson or stops.geojson" });
-    try {
-        const data = await getMapData(req.params.agency);
-        // Static GTFS changes rarely: let the CDN keep it for a day.
-        res.set("Cache-Control", "public, max-age=3600, s-maxage=86400, stale-while-revalidate=604800");
-        res.type("application/geo+json").send(JSON.stringify(data[layer]));
-    } catch (err) {
-        console.error("Static GTFS error:", err.message);
-        res.status(err.status || 502).json({ error: err.message });
-    }
-});
-
-// Only one map exists today (the live Metro Rail map on the home page),
-// so the old /maps URLs point there instead of rendering missing views.
-app.get(["/maps", "/maps/transit"], (req, res) => {
-    res.redirect(302, "/");
+app.get("/maps/transit", async (req, res) => {
+    res.render("transitland");
 });
 
 app.get("/departures", async (req, res) => {
@@ -336,11 +240,11 @@ app.get("/about", (req, res) => {
  * GET /api/sources/transit
  */
 
-const isMain = process.argv[1] && path.resolve(process.argv[1]) === __filename;
-if (isMain && !process.env.VERCEL && !process.env.NOW_REGION) {
+if (!process.env.VERCEL && !process.env.NOW_REGION) {
     const PORT = process.env.PORT || 8088;
     app.listen(PORT, () => {
         console.log(`Server running: http://localhost:${PORT}`);
+        console.log(`Database: MICHEAL BALLS PENIS`);
     });
 }
 
