@@ -1,7 +1,6 @@
-
 {
   "database": {
-    "path": "./transit.sqlite"
+    "path": "./transit.db"
   },
   "reporting": {
     "level": "info"
