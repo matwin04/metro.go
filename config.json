@@ -1,6 +1,6 @@
 {
   "database": {
-    "path": "transit.db"
+    "path": "./public/data/transit.db"
   },
   "reporting": {
     "level": "info"
