@@ -6,7 +6,7 @@ import { engine } from "express-handlebars";
 import { fileURLToPath } from "url";
 import fs from "node:fs/promises";
 import { Gtfs } from "gtfs";
-
+import { exportGeoJSON } from 'gtfs-to-geojson';
 dotenv.config();
 
 const app = express();

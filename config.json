@@ -1,12 +1,13 @@
 {
   "database": {
-    "path": "./transit.db"
+    "path": "transit.db"
   },
   "reporting": {
     "level": "info"
   },
   "extensions": [
-    "gtfs-realtime"
+    "gtfs-realtime",
+    "gtfs-plus"
   ],
   "sources": [
     {
@@ -71,6 +72,9 @@
       }
     }
   ],
+  "export": {
+    "outputDirectory": "./public/data/geojson"
+  },
   "realtime": {
     "retention": {
       "currentEntitiesSeconds": 30,
