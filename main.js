@@ -1,38 +1,127 @@
+
 import express from "express";
 import path from "path";
 import dotenv from "dotenv";
 import { engine } from "express-handlebars";
 import { fileURLToPath } from "url";
-import Database from "better-sqlite3";
 import fs from "node:fs/promises";
-import { fetchAllTrains } from "amtrak";
-import session from "express-session";
-//import { sql, setupDB } from "./db.js";
-//import gtfsRealtime from "gtfs-realtime";
-//import {runAll} from "./gtfsrt.js";
-import {getAllEvents, getEvent, getRouteInfo, getRealtimeVehiclesForRoute, getAgencyRoutes} from "./catenary.js"
+import { Gtfs } from "gtfs";
+
 dotenv.config();
 
 const app = express();
+
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 const VIEWS_DIR = path.join(__dirname, "views");
 const PARTIALS_DIR = path.join(VIEWS_DIR, "partials");
-//const DB_PATH = path.join(__dirname, "public", "data.db");
-//const FEEDS_PATH = path.join(__dirname, "public", "data","feeds");
+
+const CONFIG_PATH = path.join(__dirname, "config.json");
+
 // =============================================
-// DATABASE INITIALIZATION
+// GTFS INITIALIZATION
 // =============================================
 
-//const db = new Database(DB_PATH);
-//setupDB();
-//setInterval(runAll, 10000);
+const config = JSON.parse(
+    await fs.readFile(CONFIG_PATH, "utf8")
+);
+
+const gtfs = new Gtfs(config);
+
+let gtfsReady = false;
+let gtfsImportError = null;
+const IMPORT_STATE_PATH = path.join(
+    __dirname,
+    "gtfs-import.json"
+);
+
+const IMPORT_INTERVAL = 24 * 60 * 60 * 1000;
+async function initializeGTFS() {
+    console.log("Checking GTFS database...");
+
+    try {
+        let lastImported = 0;
+
+        // Read previous import timestamp
+        try {
+            const state = JSON.parse(
+                await fs.readFile(IMPORT_STATE_PATH, "utf8")
+            );
+
+            lastImported = state.lastImported || 0;
+
+        } catch {
+            console.log("No previous import record found.");
+        }
+
+        const now = Date.now();
+
+        const elapsed = now - lastImported;
+
+        // Check if import is needed
+        if (lastImported && elapsed < IMPORT_INTERVAL) {
+            const remaining = IMPORT_INTERVAL - elapsed;
+
+            console.log("GTFS database is up to date.");
+            console.log(
+                `Next import in ${Math.ceil(remaining / 3600000)} hours.`
+            );
+
+            gtfsReady = true;
+            return;
+        }
+
+        console.log("Downloading and importing GTFS feeds...");
+
+        const result = await gtfs.import();
+
+        if (result?.success === false) {
+            throw new Error(
+                JSON.stringify(result.errors || result)
+            );
+        }
+
+        // Only update timestamp after successful import
+        await fs.writeFile(
+            IMPORT_STATE_PATH,
+            JSON.stringify({
+                lastImported: Date.now()
+            }, null, 2)
+        );
+
+        gtfsReady = true;
+        gtfsImportError = null;
+
+        console.log("GTFS import completed successfully.");
+
+    } catch (err) {
+        gtfsImportError = err.message;
+
+        console.error("GTFS initialization failed:", err);
+
+        throw err;
+    }
+}
 // =============================================
-// VIEW & STATIC CONFIG
+// GTFS MIDDLEWARE
 // =============================================
 
-//setInterval(runAll, 15000);
+function requireGTFS(req, res, next) {
+    if (!gtfsReady) {
+        return res.status(503).json({
+            error: "GTFS database is not ready",
+            details: gtfsImportError
+        });
+    }
+
+    next();
+}
+
+// =============================================
+// VIEW CONFIGURATION
+// =============================================
+
 app.engine(
     "html",
     engine({
@@ -56,174 +145,212 @@ app.engine(
         }
     })
 );
+
 app.set("view engine", "html");
 app.set("views", VIEWS_DIR);
 
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
+
 app.use("/public", express.static(path.join(__dirname, "public")));
 app.use("/views", express.static(path.join(__dirname, "views")));
 
-app.get("/", async (req, res) => {
+// =============================================
+// GTFS STATUS
+// =============================================
+
+app.get("/api/gtfs/status", (req, res) => {
+    res.json({
+        ready: gtfsReady,
+        error: gtfsImportError,
+        database: config.database.path,
+        sources: config.sources.map(source => ({
+            sourceId: source.sourceId,
+            schedule: !!source.schedule,
+            realtime: !!source.realtime
+        }))
+    });
+});
+
+// =============================================
+// GTFS AGENCIES
+// =============================================
+
+app.get("/api/gtfs/agencies", requireGTFS, async (req, res) => {
+    try {
+        let query = gtfs.schedule.agency;
+
+        if (req.query.source) {
+            query = query.where({
+                source_id: req.query.source
+            });
+        }
+
+        const agencies = await query.all();
+
+        res.json(agencies);
+
+    } catch (err) {
+        console.error("Agency error:", err);
+        res.status(500).json({ error: err.message });
+    }
+});
+
+// =============================================
+// GTFS ROUTES
+// =============================================
+
+app.get("/api/gtfs/routes", requireGTFS, async (req, res) => {
+    try {
+        let query = gtfs.schedule.routes;
+
+        if (req.query.source) {
+            query = query.where({
+                source_id: req.query.source
+            });
+        }
+
+        const routes = await query.all();
+
+        res.json(routes);
+
+    } catch (err) {
+        console.error("Routes error:", err);
+        res.status(500).json({ error: err.message });
+    }
+});
+
+// =============================================
+// GTFS STOPS
+// =============================================
+
+app.get("/api/gtfs/stops", requireGTFS, async (req, res) => {
+    try {
+        let query = gtfs.schedule.stops;
+        if (req.query.source) {
+            query = query.where({
+                source_id: req.query.source
+            });
+        }
+        const stops = await query.all();
+        res.json(stops);
+    } catch (err) {
+        console.error("Stops error:", err);
+        res.status(500).json({ error: err.message });
+    }
+});
+
+// =============================================
+// GTFS TRIPS
+// =============================================
+
+app.get("/api/gtfs/trips", requireGTFS, async (req, res) => {
+    try {
+        let query = gtfs.schedule.trips;
+        if (req.query.source) {
+            query = query.where({
+                source_id: req.query.source
+            });
+        }
+        if (req.query.route_id) {
+            query = query.where({
+                route_id: req.query.route_id
+            });
+        }
+        const trips = await query.all();
+        res.json(trips);
+    } catch (err) {
+        console.error("Trips error:", err);
+        res.status(500).json({ error: err.message });
+    }
+});
+
+// =============================================
+// GTFS SINGLE ROUTE
+// =============================================
+
+app.get(
+    "/api/gtfs/routes/:sourceId/:routeId",
+    requireGTFS,
+    async (req, res) => {
+        try {
+            const { sourceId, routeId } = req.params;
+
+            const route = await gtfs.schedule.routes.first({
+                source_id: sourceId,
+                route_id: routeId
+            });
+
+            if (!route) {
+                return res.status(404).json({
+                    error: "Route not found"
+                });
+            }
+
+            res.json(route);
+
+        } catch (err) {
+            console.error("Route lookup error:", err);
+            res.status(500).json({ error: err.message });
+        }
+    }
+);
+
+// =============================================
+// GTFS ROUTE STOPS
+// =============================================
+
+app.get(
+    "/api/gtfs/routes/:sourceId/:routeId/stops",
+    requireGTFS,
+    async (req, res) => {
+        try {
+            const { sourceId, routeId } = req.params;
+
+            let query = gtfs.query.stopsForRoute({
+                routeId
+            });
+
+            query = query.where({
+                source_id: sourceId
+            });
+
+            const stops = await query.all();
+
+            res.json(stops);
+
+        } catch (err) {
+            console.error("Route stops error:", err);
+            res.status(500).json({ error: err.message });
+        }
+    }
+);
+
+// =============================================
+// PAGES
+// =============================================
+
+app.get("/", (req, res) => {
     res.render("index");
 });
-app.get("/departures_stop/:chateau_id/:stop_id", async (req, res) => {
-    try {
-        const { chateau_id, stop_id } = req.params;
-        const url =
-            `https://birchdeparturesfromstop.catenarymaps.org/departures_at_stop` +
-            `?stop_id=${encodeURIComponent(stop_id)}` +
-            `&chateau_id=${encodeURIComponent(chateau_id)}` +
-            `&include_shapes=true`;
-        const response = await fetch(url);
-        if (!response.ok) {
-            throw new Error(`Catenary API returned ${response.status}`);
-        }
-        const data = await response.json();
-        res.render("stops", {
-            stop: data.stop,
-            events: data.events || []
-        });
-    } catch (err) {
-        console.error("Departure error:", err);
-        res.status(500).render("stops", {
-            error: err.message,
-            stop: null,
-            events: []
-        });
-    }
-});
-app.get("/departures/:osm_station_id", async (req, res) => {
-    try {
-        const { osm_station_id } = req.params;
-        const url =
-            `https://birch.catenarymaps.org/departures_at_osm_station` +
-            `?osm_station_id=${encodeURIComponent(osm_station_id)}` +
-            `&include_shapes=true`;
-        const response = await fetch(url);
-        if (!response.ok) {
-            throw new Error(`Catenary API returned ${response.status}`);
-        }
-        const data = await response.json();
-        res.render("station", {
-            station: data.osm_station,
-            stops: data.stops,
-            events: data.events || []
-        });
 
-    } catch (err) {
-        console.error("Departure error:", err);
-        res.status(500).render("station", {
-            error: err.message,
-            station: null,
-            stops: [],
-            events: []
-        });
-    }
-});
-app.get("/agencies/:chateau_id", async (req, res) => {
-    try {
-        const {chateau_id} = req.params;
-        const data = await getAgencyRoutes(chateau_id);
-
-
-        res.render("agencies", {
-            routes: data,
-        });
-    } catch (err) {
-        console.error("Departure error:", err);
-    }
-})
-app.get("/route/:chateau/:route_id", async (req, res) => {
-    try {
-        const { chateau, route_id } = req.params;
-        const data = await getRouteInfo(chateau, route_id);
-
-        const stops = data.stops || {};
-
-        res.render("routeinfo", {
-            route: data,
-          stops: data.stops,
-                routeJson: JSON.stringify(data),
-            connections_per_stop: data.connections_per_stop,
-            chateau,
-            route_id,
-            error: null
-        });
-    } catch (err) {
-        console.error("Route info error:", err);
-        res.status(500).render("routeinfo", {
-            route: null,
-            stops: {},
-            platformStops: [],
-            routeJson: "null",
-            chateau: req.params.chateau,
-            route_id: req.params.route_id,
-            error: err.message
-        });
-    }
-});
-app.get("/api/catenarymaps/departures/:osm_station_id",async (req,res) => {
-  try {
-    const osm_station_id = req.params.osm_station_id;
-    console.log(osm_station_id);
-    const url = `https://birch.catenarymaps.org/departures_at_osm_station?osm_station_id=${osm_station_id}&include_shapes=false`;
-    const response = await fetch(url);
-    const data = await response.json();
-    res.json(data);
-    console.log(data.osm_station.name);
-    console.log(data.osm_station.mode_type);
-    console.log("---");
-    console.log(data.stops);
-    console.log("Backend is Catenary Maps");
-  } catch (err) {
-    console.error(err);
-  }
-})
-app.get("/api/catenarymaps/departures/:osm_station_id/:n", async (req, res) => {
-    try {
-        const { osm_station_id, n } = req.params;
-        const nNum = parseInt(n, 10);
-
-        if (isNaN(nNum) || nNum < 1) {
-            return res.status(400).json({ error: "n must be a positive integer (1, 2, 3...)" });
-        }
-
-        const greaterThanTime = Math.floor(Date.now() / 1000);
-        const result = await getEvent(osm_station_id, nNum - 1, { greaterThanTime });
-        res.json(result);
-    } catch (err) {
-        console.error(err);
-        res.status(500).json({ error: err.message });
-    }
-});
-app.get("/api/catenarymaps/vehicles/:chateau/:route_id", async (req, res) => {
-    try {
-        const { chateau, route_id } = req.params;
-        const data = await getRealtimeVehiclesForRoute(chateau, route_id);
-        res.json(data);
-    } catch (err) {
-        console.error(err);
-        res.status(500).json({ error: err.message });
-    }
+app.get("/test", (req, res) => {
+    res.render("test");
 });
 
-app.get("/testing", async (req, res) => {
-    res.render("rawgtfs");
-});
-app.get("/maps", async (req, res) => {
+app.get("/maps", (req, res) => {
     res.render("maps");
 });
 
-app.get("/maps/bikemap", async (req, res) => {
+app.get("/maps/bikemap", (req, res) => {
     res.render("bikemap");
 });
 
-app.get("/maps/transit", async (req, res) => {
+app.get("/maps/transit", (req, res) => {
     res.render("transitland");
 });
 
-app.get("/departures", async (req, res) => {
+app.get("/departures", (req, res) => {
     res.render("station");
 });
 
@@ -232,20 +359,52 @@ app.get("/about", (req, res) => {
 });
 
 // =============================================
-// DATA MANAGEMENT ENDPOINTS
+// SERVER STARTUP
 // =============================================
 
-/**
- * Get all transit sources from database
- * GET /api/sources/transit
- */
+async function startServer() {
+    const PORT = process.env.PORT || 8088;
+
+    try {
+        if (!process.env.VERCEL && !process.env.NOW_REGION) {
+            await initializeGTFS();
+        }
+
+        app.listen(PORT, () => {
+            console.log("---------------------------------");
+            console.log(`Server running: http://localhost:${PORT}`);
+            console.log(`GTFS database: ${config.database.path}`);
+            console.log(`GTFS ready: ${gtfsReady}`);
+            console.log("---------------------------------");
+        });
+
+    } catch (err) {
+        console.error("Server startup failed:", err);
+        process.exit(1);
+    }
+}
+
+// =============================================
+// SHUTDOWN
+// =============================================
+
+async function shutdown() {
+    console.log("Closing GTFS database...");
+
+    try {
+        await gtfs.close();
+    } catch (err) {
+        console.error("GTFS shutdown error:", err);
+    }
+
+    process.exit(0);
+}
+
+process.on("SIGINT", shutdown);
+process.on("SIGTERM", shutdown);
 
 if (!process.env.VERCEL && !process.env.NOW_REGION) {
-    const PORT = process.env.PORT || 8088;
-    app.listen(PORT, () => {
-        console.log(`Server running: http://localhost:${PORT}`);
-        console.log(`Database: MICHEAL BALLS PENIS`);
-    });
+    startServer();
 }
 
 export default app;

@@ -1,0 +1,81 @@
+
+{
+  "database": {
+    "path": "./transit.sqlite"
+  },
+  "reporting": {
+    "level": "info"
+  },
+  "extensions": [
+    "gtfs-realtime"
+  ],
+  "sources": [
+    {
+      "sourceId": "metrolink",
+      "schedule": {
+        "url": "https://metrolinktrains.com/globalassets/about/gtfs/gtfs.zip",
+        "timeoutMs": 120000
+      },
+      "realtime": {
+        "feeds": [
+          {
+            "type": "alerts",
+            "url": "https://cdn.simplifytransit.com/metrolink/alerts/service-alerts.pb"
+          },
+          {
+            "type": "tripUpdates",
+            "url": "https://metrolink-gtfsrt.gbsdigital.us/feed/gtfsrt-trips",
+            "requestHeaders": {
+              "X-Api-Key": "YOUR_METROLINK_API_KEY"
+            }
+          },
+          {
+            "type": "vehiclePositions",
+            "url": "https://metrolink-gtfsrt.gbsdigital.us/feed/gtfsrt-vehicles",
+            "requestHeaders": {
+              "X-Api-Key": "YOUR_METROLINK_API_KEY"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "sourceId": "lametro-rail",
+      "schedule": {
+        "url": "https://gitlab.com/LACMTA/gtfs_rail/raw/master/gtfs_rail.zip",
+        "timeoutMs": 120000
+      },
+      "realtime": {
+        "feeds": [
+          {
+            "type": "alerts",
+            "url": "https://api.goswift.ly/real-time/lametro-rail/gtfs-rt-alerts",
+            "requestHeaders": {
+              "Authorization": "YOUR_LA_METRO_API_KEY"
+            }
+          },
+          {
+            "type": "tripUpdates",
+            "url": "https://api.goswift.ly/real-time/lametro-rail/gtfs-rt-trip-updates",
+            "requestHeaders": {
+              "Authorization": "YOUR_LA_METRO_API_KEY"
+            }
+          },
+          {
+            "type": "vehiclePositions",
+            "url": "https://api.goswift.ly/real-time/lametro-rail/gtfs-rt-vehicle-positions",
+            "requestHeaders": {
+              "Authorization": "YOUR_LA_METRO_API_KEY"
+            }
+          }
+        ]
+      }
+    }
+  ],
+  "realtime": {
+    "retention": {
+      "currentEntitiesSeconds": 30,
+      "snapshotsSeconds": 86400
+    }
+  }
+}
