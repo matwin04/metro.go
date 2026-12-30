@@ -10,3 +10,4 @@
 # Generated from configs/*.template.json by `npm run config`; contains API keys
 configs/socal.json
 __pycache__/
+gtfs-import.json
