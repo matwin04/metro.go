@@ -20,7 +20,7 @@ const PARTIALS_DIR = path.join(VIEWS_DIR, "partials");
 const CONFIG_PATH = path.join(__dirname, "config.json");
 
 // =============================================
-// GTFS INITIALIZATION
+// GTFsS INITIALIZATION
 // =============================================
 
 const config = JSON.parse(
